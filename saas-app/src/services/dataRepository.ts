@@ -35,6 +35,7 @@ import {
   formatarDataBr,
   formatarDataHoraBr,
   formatarMoeda,
+  formatarPadraoEscrita,
   gerarId,
   obterSubpastaMesAtual,
   obterSubpastaMesDeYmd,
@@ -104,11 +105,14 @@ function obterWebappUrlSyncEmpresa(sessao: SessaoAtiva): string {
   );
 }
 
+const lastAutoSyncSheetByEmpresa = new Map<string, number>();
+
 function notificarPlanilhaPosMutacao(sessao: SessaoAtiva): void {
   if (sessao.modoBanco !== 'SUPABASE') return;
   const url = obterWebappUrlSyncEmpresa(sessao);
   if (url) {
-    dispararSyncPlanilhaBackground(url, sessao.unidadeAtivaId, 'SYNC_SUPABASE_TO_SHEET');
+    lastAutoSyncSheetByEmpresa.set(sessao.unidadeAtivaId, Date.now());
+    dispararSyncPlanilhaBackground(url, sessao.unidadeAtivaId, 'SYNC_SUPABASE_TO_SHEET', sessao.token);
   }
 }
 
@@ -696,6 +700,7 @@ export async function cadastrarNovaEmpresaTrial(payload: {
   emailDono: string;
   senhaDono: string;
   telefone?: string;
+  codigoIndicacao?: string;
 }): Promise<{ ok: boolean; msg?: string; sessao?: SessaoAtiva }> {
   const nomeEmp = payload.nomeEmpresa.trim();
   const uname = payload.usernameDono.trim().toLowerCase();
@@ -751,6 +756,10 @@ export async function cadastrarNovaEmpresaTrial(payload: {
         `🆕 <b>Nova Empresa Cadastrada (Trial 7 dias)!</b>\nEmpresa: <b>${nomeEmp}</b>\nDono: <code>${uname}</code>\nVálido até: ${formatarDataBr(validoAteTrial)}`
       );
 
+      if (payload.codigoIndicacao?.trim()) {
+        await registrarIndicacaoEmpresa(client, empId, payload.codigoIndicacao);
+      }
+
       try {
         localStorage.setItem(`gn360_boas_vindas_${empId}`, '1');
       } catch {
@@ -794,6 +803,9 @@ export async function cadastrarNovaEmpresaTrial(payload: {
     ultimo_acesso: new Date().toISOString()
   });
   saveLocalDb(db);
+  if (payload.codigoIndicacao?.trim()) {
+    await registrarIndicacaoEmpresa(null, empId, payload.codigoIndicacao);
+  }
   return autenticarUsuario(uname, senhaLimpa, true);
 }
 
@@ -1313,13 +1325,51 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
         }))
     }));
 
+    let validadesMap: Record<string, string> = {};
+    try {
+      const rawVal = cfgMap[`PRODUTOS_VALIDADE_${empId.toUpperCase()}`];
+      if (rawVal) validadesMap = JSON.parse(rawVal) as Record<string, string>;
+    } catch {
+      validadesMap = lerJsonLocalStorage<Record<string, string>>(`gn360_validades_${empId}`, {});
+    }
+
+    let contatosUsrMap: Record<string, { telegram_chat_id?: string; whatsapp_id?: string }> = {};
+    try {
+      const rawUsr = cfgMap[`USUARIOS_CONTATOS_${empId.toUpperCase()}`];
+      if (rawUsr) contatosUsrMap = JSON.parse(rawUsr) as Record<string, { telegram_chat_id?: string; whatsapp_id?: string }>;
+    } catch {
+      contatosUsrMap = lerJsonLocalStorage<Record<string, { telegram_chat_id?: string; whatsapp_id?: string }>>(
+        `gn360_usr_contatos_${empId}`,
+        {}
+      );
+    }
+
+    const produtosMesclados = ((prodRes.data || []) as Produto[]).map((p) => ({
+      ...p,
+      data_validade: validadesMap[p.id] || p.data_validade || ''
+    }));
+    const tinhaIdGenerico = produtosMesclados.some((p) => !/^PRD-\d{4,}$/i.test(String(p.id || '').trim()));
+    const produtosHigienizados = await higienizarIdsProdutosGenericos(client, empId, produtosMesclados);
+    const tinhaDeliveryGenerico = deliveryComItens.some((d) => !/^DEL-\d{4,}$/i.test(String(d.id || '').trim()));
+    const deliverysHigienizados = await higienizarIdsDeliveryGenericos(client, empId, deliveryComItens);
+    if (tinhaIdGenerico || tinhaDeliveryGenerico || Date.now() - (lastAutoSyncSheetByEmpresa.get(empId) || 0) > 45000) {
+      notificarPlanilhaPosMutacao(sessao);
+    }
+
     const tempDb: LocalDatabase = {
       empresas: [empresa],
-      usuarios: (usrRes.data || []) as Usuario[],
-      produtos: (prodRes.data || []) as Produto[],
+      usuarios: ((usrRes.data || []) as Usuario[]).map((u) => {
+        const extra = contatosUsrMap[u.id] || {};
+        return {
+          ...u,
+          telegram_chat_id: u.telegram_chat_id || extra.telegram_chat_id || '',
+          whatsapp_id: u.whatsapp_id || extra.whatsapp_id || ''
+        };
+      }),
+      produtos: produtosHigienizados,
       vendas: (vendRes.data || []) as Venda[],
       comandas: comandasComItens,
-      delivery: deliveryComItens,
+      delivery: deliverysHigienizados,
       caixa: (cxRes.data || []) as MovimentoCaixa[],
       contasPagar: (pagRes.data || []) as ContaPagar[],
       contasReceber: (recRes.data || []) as ContaReceber[],
@@ -1524,21 +1574,171 @@ export async function registrarVendaPdv(
 // 4. ESTOQUE & PRODUTOS
 // ====================================================================
 
+async function gerarProximoIdSequencial(
+  client: ReturnType<typeof getTenantSupabaseClient>,
+  tabela: 'produtos' | 'delivery' | 'comandas' | 'clientes' | 'usuarios' | 'compras',
+  prefixo: string,
+  empId: string,
+  digitos = 4
+): Promise<string> {
+  let maxNum = 0;
+  const rx = new RegExp(`^${prefixo}-0*(\\d+)$`, 'i');
+  const extrair = (txt: string) => {
+    const m = String(txt || '').trim().match(rx);
+    if (m) {
+      const n = parseInt(m[1], 10);
+      if (n > maxNum) maxNum = n;
+    }
+  };
+  if (client) {
+    const { data } = await client.from(tabela).select('id').eq('empresa_id', empId);
+    ((data || []) as Array<{ id: string }>).forEach((r) => extrair(r.id));
+  } else {
+    const db = loadLocalDb();
+    const lista =
+      tabela === 'produtos'
+        ? db.produtos
+        : tabela === 'delivery'
+        ? db.delivery
+        : tabela === 'comandas'
+        ? db.comandas
+        : tabela === 'clientes'
+        ? db.clientes
+        : tabela === 'usuarios'
+        ? db.usuarios
+        : db.compras || [];
+    lista.filter((item) => item.empresa_id === empId).forEach((item) => extrair(item.id));
+  }
+  return `${prefixo}-${String(maxNum + 1).padStart(digitos, '0')}`;
+}
+
+async function higienizarIdsDeliveryGenericos(
+  client: ReturnType<typeof getTenantSupabaseClient>,
+  empId: string,
+  deliverys: DeliveryPedido[]
+): Promise<DeliveryPedido[]> {
+  const genericos = deliverys.filter((d) => !/^DEL-\d{4,}$/i.test(String(d.id || '').trim()));
+  if (genericos.length === 0) return deliverys;
+
+  let maxDel = 0;
+  for (const d of deliverys) {
+    const m = String(d.id || '').trim().match(/^DEL-0*(\d+)$/i);
+    if (m) {
+      const n = parseInt(m[1], 10);
+      if (n > maxDel) maxDel = n;
+    }
+  }
+
+  const mapaId = new Map<string, string>();
+  const atualizados = deliverys.map((d) => {
+    if (/^DEL-\d{4,}$/i.test(String(d.id || '').trim())) return d;
+    maxDel += 1;
+    const novoId = `DEL-${String(maxDel).padStart(4, '0')}`;
+    mapaId.set(d.id, novoId);
+    return { ...d, id: novoId };
+  });
+
+  if (client) {
+    for (const [antigoId, novoId] of mapaId.entries()) {
+      const alvo = deliverys.find((d) => d.id === antigoId);
+      if (!alvo) continue;
+      const { itens: _om, ...rowSemItens } = alvo;
+      void _om;
+      const { error: insErr } = await client
+        .from('delivery')
+        .upsert({ ...rowSemItens, id: novoId }, { onConflict: 'id' });
+      if (!insErr) {
+        await client.from('delivery_itens').update({ delivery_id: novoId }).eq('empresa_id', empId).eq('delivery_id', antigoId);
+        await client.from('delivery').delete().eq('id', antigoId).eq('empresa_id', empId);
+      }
+    }
+  } else {
+    const db = loadLocalDb();
+    db.delivery = (db.delivery || []).map((d) =>
+      d.empresa_id === empId && mapaId.has(d.id) ? { ...d, id: mapaId.get(d.id)! } : d
+    );
+    saveLocalDb(db);
+  }
+  return atualizados;
+}
+
+async function gerarProximoIdProduto(
+  client: ReturnType<typeof getTenantSupabaseClient>,
+  empId: string
+): Promise<string> {
+  return gerarProximoIdSequencial(client, 'produtos', 'PRD', empId, 4);
+}
+
+async function higienizarIdsProdutosGenericos(
+  client: ReturnType<typeof getTenantSupabaseClient>,
+  empId: string,
+  produtos: Produto[]
+): Promise<Produto[]> {
+  const genericos = produtos.filter((p) => !/^PRD-\d{4,}$/i.test(String(p.id || '').trim()));
+  if (genericos.length === 0) return produtos;
+
+  let maxPrd = 0;
+  for (const p of produtos) {
+    const m = String(p.id || '').trim().match(/^PRD-0*(\d+)$/i);
+    if (m) {
+      const n = parseInt(m[1], 10);
+      if (n > maxPrd) maxPrd = n;
+    }
+  }
+
+  const mapaId = new Map<string, string>();
+  const atualizados = produtos.map((p) => {
+    if (/^PRD-\d{4,}$/i.test(String(p.id || '').trim())) return p;
+    maxPrd += 1;
+    const novoId = `PRD-${String(maxPrd).padStart(4, '0')}`;
+    mapaId.set(p.id, novoId);
+    return { ...p, id: novoId };
+  });
+
+  if (client) {
+    for (const [antigoId, novoId] of mapaId.entries()) {
+      const alvo = produtos.find((p) => p.id === antigoId);
+      if (!alvo) continue;
+      const { data_validade: _dv, ...rowSemValidade } = alvo;
+      const { error: insErr } = await client
+        .from('produtos')
+        .upsert({ ...rowSemValidade, id: novoId }, { onConflict: 'id' });
+      if (!insErr) {
+        await Promise.all([
+          client.from('vendas').update({ produto_id: novoId }).eq('empresa_id', empId).eq('produto_id', antigoId),
+          client.from('comanda_itens').update({ produto_id: novoId }).eq('empresa_id', empId).eq('produto_id', antigoId),
+          client.from('delivery_itens').update({ produto_id: novoId }).eq('empresa_id', empId).eq('produto_id', antigoId)
+        ]);
+        await client.from('produtos').delete().eq('id', antigoId).eq('empresa_id', empId);
+      }
+    }
+  } else {
+    const db = loadLocalDb();
+    db.produtos = db.produtos.map((p) =>
+      p.empresa_id === empId && mapaId.has(p.id) ? { ...p, id: mapaId.get(p.id)! } : p
+    );
+    saveLocalDb(db);
+  }
+  return atualizados;
+}
+
 export async function salvarProduto(
   sessao: SessaoAtiva,
   dados: Partial<Produto> & { nome: string; preco_venda: number }
 ): Promise<{ ok: boolean; msg: string }> {
   const empId = sessao.unidadeAtivaId;
+  const clientProd = getTenantSupabaseClient(sessao);
   const custo = Number(dados.custo_medio) || 0;
   const venda = Number(dados.preco_venda) || 0;
   const margem = custo > 0 ? Number((((venda - custo) / custo) * 100).toFixed(2)) : 0;
+  const idFinal = dados.id && dados.id.trim() ? dados.id.trim() : await gerarProximoIdProduto(clientProd, empId);
 
   const registro: Produto = {
-    id: dados.id || gerarId('PRD'),
+    id: idFinal,
     empresa_id: empId,
-    nome: dados.nome.trim(),
-    categoria: (dados.categoria || 'Geral').trim(),
-    marca: (dados.marca || '').trim(),
+    nome: formatarPadraoEscrita(dados.nome),
+    categoria: formatarPadraoEscrita(dados.categoria || 'Geral') || 'Geral',
+    marca: formatarPadraoEscrita(dados.marca || ''),
     volume: (dados.volume || '').trim(),
     preco_venda: venda,
     estoque_minimo: Number(dados.estoque_minimo) || 0,
@@ -1549,10 +1749,23 @@ export async function salvarProduto(
     ativo: true
   };
 
-  const clientProd = getTenantSupabaseClient(sessao);
+  const dataValidade = String(dados.data_validade || '').trim();
   if (clientProd) {
     const { error } = await clientProd.from('produtos').upsert(registro, { onConflict: 'id' });
     if (error) return { ok: false, msg: error.message };
+    try {
+      const keyVal = `PRODUTOS_VALIDADE_${empId.toUpperCase()}`;
+      const localKeyVal = `gn360_validades_${empId}`;
+      const mapaVal = await lerChaveConfigSaas<Record<string, string>>(clientProd, keyVal, localKeyVal, {});
+      if (dataValidade) {
+        mapaVal[registro.id] = dataValidade;
+      } else {
+        delete mapaVal[registro.id];
+      }
+      await gravarChaveConfigSaas(clientProd, keyVal, localKeyVal, mapaVal);
+    } catch {
+      // non-blocking
+    }
     await clientProd.from('auditoria_logs').insert({
       id: gerarId('LOG'),
       empresa_id: empId,
@@ -1565,12 +1778,13 @@ export async function salvarProduto(
     return { ok: true, msg: `Produto "${registro.nome}" salvo com sucesso!` };
   }
 
+  const registroComValidade: Produto = { ...registro, data_validade: dataValidade };
   const db = loadLocalDb();
   const idx = db.produtos.findIndex((p) => p.id === registro.id && p.empresa_id === empId);
   if (idx >= 0) {
-    db.produtos[idx] = registro;
+    db.produtos[idx] = registroComValidade;
   } else {
-    db.produtos.unshift(registro);
+    db.produtos.unshift(registroComValidade);
   }
   appendLocalLog(
     db,
@@ -2711,7 +2925,15 @@ export async function receberFiado(
 
 export async function criarUsuarioEquipe(
   sessao: SessaoAtiva,
-  dados: { username: string; nome: string; email: string; perfil: PerfilUsuario; senha: string }
+  dados: {
+    username: string;
+    nome: string;
+    email: string;
+    perfil: PerfilUsuario;
+    senha: string;
+    telegram_chat_id?: string;
+    whatsapp_id?: string;
+  }
 ): Promise<{ ok: boolean; msg: string }> {
   // Regra estrita: nunca criar outro ADMIN
   if (dados.perfil === 'ADMIN') {
@@ -2724,6 +2946,8 @@ export async function criarUsuarioEquipe(
   const empId = sessao.unidadeAtivaId;
   const uname = dados.username.trim().toLowerCase();
   const senhaHash = await sha256Hex(dados.senha.trim());
+  const tgId = String(dados.telegram_chat_id || '').trim();
+  const zapId = String(dados.whatsapp_id || '').replace(/\D/g, '').trim();
   const novoUser: Usuario & { senha_hash: string } = {
     id: gerarId('USR'),
     empresa_id: empId,
@@ -2733,13 +2957,30 @@ export async function criarUsuarioEquipe(
     email: dados.email.trim().toLowerCase(),
     senha_hash: senhaHash,
     perfil: dados.perfil,
-    ativo: true
+    ativo: true,
+    telegram_chat_id: tgId || undefined
   };
 
   const client = getTenantSupabaseClient(sessao);
   if (client) {
     const { error } = await client.from('usuarios').insert(novoUser);
     if (error) return { ok: false, msg: error.message };
+    if (tgId || zapId) {
+      try {
+        const keyUsr = `USUARIOS_CONTATOS_${empId.toUpperCase()}`;
+        const localKeyUsr = `gn360_usr_contatos_${empId}`;
+        const mapa = await lerChaveConfigSaas<Record<string, { telegram_chat_id?: string; whatsapp_id?: string }>>(
+          client,
+          keyUsr,
+          localKeyUsr,
+          {}
+        );
+        mapa[novoUser.id] = { telegram_chat_id: tgId, whatsapp_id: zapId };
+        await gravarChaveConfigSaas(client, keyUsr, localKeyUsr, mapa);
+      } catch {
+        // non-blocking
+      }
+    }
     notificarPlanilhaPosMutacao(sessao);
     return { ok: true, msg: `Colaborador ${novoUser.nome} cadastrado com sucesso!` };
   }
@@ -2748,7 +2989,7 @@ export async function criarUsuarioEquipe(
   const dup = db.usuarios.some((u) => u.empresa_id === empId && u.username.toLowerCase() === uname);
   if (dup) return { ok: false, msg: 'Já existe um colaborador com este usuário nesta unidade.' };
 
-  db.usuarios.push(novoUser);
+  db.usuarios.push({ ...novoUser, whatsapp_id: zapId || undefined });
   appendLocalLog(db, empId, sessao.usuario.username, 'USUARIO_CRIADO', `${novoUser.nome} (${novoUser.perfil})`);
   saveLocalDb(db);
   return { ok: true, msg: `Colaborador ${novoUser.nome} cadastrado!` };
@@ -3370,11 +3611,12 @@ export async function abrirComanda(
       ((existentes || []) as Array<{ pedido?: string }>).map((r) => r.pedido)
     );
 
+    const cmdId = await gerarProximoIdSequencial(clientCmd, 'comandas', 'CMD', empId, 4);
     const nova: Comanda = {
-      id: gerarId('CMDB'),
+      id: cmdId,
       empresa_id: empId,
       pedido: pedidoSeq,
-      cliente: nomeCli,
+      cliente: formatarPadraoEscrita(nomeCli) || 'Balcão',
       status: 'ABERTA',
       data_abertura: new Date().toISOString(),
       total: 0,
@@ -3821,7 +4063,7 @@ export async function criarPedidoDelivery(
   );
   const taxa = Math.max(0, Number(dados.taxaEntrega) || 0);
   const total = Number((valorProdutos + taxa).toFixed(2));
-  const pedidoId = gerarId('DEL');
+  const pedidoId = await gerarProximoIdSequencial(client, 'delivery', 'DEL', empId, 4);
   let pedidoNum = '1';
   if (client) {
     const { data: delsExistentes } = await client
@@ -3842,9 +4084,9 @@ export async function criarPedidoDelivery(
     id: pedidoId,
     empresa_id: empId,
     pedido: pedidoNum,
-    cliente: dados.cliente.trim(),
+    cliente: formatarPadraoEscrita(dados.cliente),
     telefone: dados.telefone.trim(),
-    endereco: dados.endereco.trim(),
+    endereco: formatarPadraoEscrita(dados.endereco),
     status: 'PENDENTE',
     valor_produtos: valorProdutos,
     taxa_entrega: taxa,
@@ -3891,6 +4133,104 @@ export async function criarPedidoDelivery(
   appendLocalLog(db, empId, sessao.usuario.username, 'DELIVERY_CRIADO', `${pedidoNum} — ${novoPedido.cliente} (${formatarMoeda(total)})`);
   saveLocalDb(db);
   return { ok: true, msg: `Pedido ${pedidoNum} criado com sucesso!`, pedido: novoPedido };
+}
+
+async function notificarStatusDeliveryCliente(
+  sessao: SessaoAtiva,
+  pedido: DeliveryPedido,
+  novoStatus: StatusDelivery,
+  entregadorNome?: string
+): Promise<void> {
+  if (novoStatus !== 'EM_ROTA' && novoStatus !== 'ENTREGUE') return;
+  const empId = sessao.unidadeAtivaId;
+  const nomeEmp = sessao.empresa.nome || 'Nossa Loja';
+  const msg =
+    novoStatus === 'EM_ROTA'
+      ? `🛵 *Seu pedido #${pedido.pedido} saiu para entrega!*\n` +
+        `${entregadorNome ? `👤 Entregador: *${entregadorNome}*\n` : ''}` +
+        `📍 Endereço: ${pedido.endereco || 'informado no pedido'}\n\n` +
+        `Em instantes chegará até você! — *${nomeEmp}*`
+      : `✅ *Pedido #${pedido.pedido} entregue!*\n` +
+        `Muito obrigado pela confiança e preferência! Estamos sempre à disposição.\n\n` +
+        `⭐ *De 1 a 5, como foi seu atendimento hoje?* (Responda com uma nota se desejar)`;
+
+  try {
+    const client = getTenantSupabaseClient(sessao);
+    let canalOrigem: 'telegram' | 'evolution' | '' = '';
+    let destinoId = '';
+
+    if (client) {
+      const { data: origRow } = await client
+        .from('config')
+        .select('valor')
+        .eq('chave', `DELIVERY_ORIGEM_${pedido.id}`)
+        .maybeSingle();
+      if (origRow?.valor) {
+        const parsed = JSON.parse(String(origRow.valor)) as { canal?: string; chatId?: string };
+        if (parsed.canal === 'telegram' && parsed.chatId) {
+          canalOrigem = 'telegram';
+          destinoId = parsed.chatId;
+        } else if (parsed.canal === 'evolution' && parsed.chatId) {
+          canalOrigem = 'evolution';
+          destinoId = parsed.chatId;
+        }
+      }
+    }
+
+    if (canalOrigem === 'telegram' && destinoId) {
+      const tok = String(sessao.empresa.telegram_bot_token || '').trim();
+      if (tok) {
+        await fetch(`https://api.telegram.org/bot${tok}/sendMessage`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            chat_id: destinoId,
+            text: msg.replace(/\*/g, ''),
+            parse_mode: 'HTML'
+          })
+        });
+        return;
+      }
+    }
+
+    // WhatsApp via Evolution API (canal evolution ou telefone cadastrado no pedido)
+    const numLimpo = (destinoId ? destinoId.replace(/@.*/, '') : String(pedido.telefone || '').replace(/\D/g, ''));
+    if (numLimpo) {
+      const evoUrl = localStorage.getItem(`gn360_evo_url_${empId}`) || '';
+      const evoInst = localStorage.getItem(`gn360_evo_inst_${empId}`) || '';
+      const evoKey = localStorage.getItem(`gn360_evo_key_${empId}`) || '';
+      if (evoUrl && evoInst && evoKey) {
+        const numero = destinoId.endsWith('@lid')
+          ? destinoId
+          : numLimpo.startsWith('55')
+            ? numLimpo
+            : `55${numLimpo}`;
+        await fetch(`${evoUrl.replace(/\/+$/, '')}/message/sendText/${encodeURIComponent(evoInst)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', apikey: evoKey },
+          body: JSON.stringify({ number: numero, text: msg })
+        });
+      }
+    }
+  } catch {
+    // non-blocking
+  }
+}
+
+export async function notificarEquipePedidoProntoKds(
+  sessao: SessaoAtiva,
+  tipo: 'COMANDA' | 'DELIVERY',
+  codigo: string,
+  clienteNome: string
+): Promise<void> {
+  try {
+    const icone = tipo === 'COMANDA' ? '🍺' : '🛵';
+    const destino = tipo === 'COMANDA' ? 'Balcão / Garçom' : 'Expedição / Entregador';
+    const msg = `${icone} <b>PEDIDO PRONTO NO PREPARO!</b>\n📌 <b>${tipo} #${codigo}</b>\n👤 Cliente: <b>${clienteNome}</b>\n➡️ Direcionar para: <b>${destino}</b>`;
+    await enviarMensagemTelegram(sessao.empresa, msg);
+  } catch {
+    // non-blocking
+  }
 }
 
 export async function atualizarStatusDelivery(
@@ -4008,6 +4348,7 @@ export async function atualizarStatusDelivery(
       }
     }
     notificarPlanilhaPosMutacao(sessao);
+    void notificarStatusDeliveryCliente(sessao, pedido, novoStatus, entregadorFinal);
     return { ok: true, msg: `Pedido ${pedido.pedido} atualizado para ${novoStatus}.` };
   }
 
@@ -4425,19 +4766,20 @@ export async function cadastrarCliente(
   const nomeChave = normalizarNomeClienteChave(nomeLimpo);
   if (!nomeLimpo) return { ok: false, msg: 'Informe o nome do cliente.' };
 
+  const clientCli = getTenantSupabaseClient(sessao);
+  const cliId = await gerarProximoIdSequencial(clientCli, 'clientes', 'CLI', empId, 4);
   const novo: Cliente = {
-    id: gerarId('CLI'),
+    id: cliId,
     empresa_id: empId,
-    nome: nomeLimpo,
+    nome: formatarPadraoEscrita(nomeLimpo),
     telefone: telLimpo,
-    endereco: dados.endereco.trim(),
+    endereco: formatarPadraoEscrita(dados.endereco),
     limite_fiado: Math.max(0, Number(dados.limite_fiado) || 0),
     saldo_devedor: 0,
     status: 'ATIVO',
-    observacao: (dados.observacao || '').trim()
+    observacao: formatarPadraoEscrita(dados.observacao || '')
   };
 
-  const clientCli = getTenantSupabaseClient(sessao);
   if (clientCli) {
     const { data: existentes } = await clientCli
       .from('clientes')
@@ -4994,7 +5336,16 @@ export async function arquivarComandasQuitadasOuVazias(
 export async function editarUsuarioEquipe(
   sessao: SessaoAtiva,
   usuarioAlvo: Usuario,
-  dados: { username?: string; nome: string; email: string; perfil: PerfilUsuario; novaSenha?: string; ativo?: boolean }
+  dados: {
+    username?: string;
+    nome: string;
+    email: string;
+    perfil: PerfilUsuario;
+    novaSenha?: string;
+    ativo?: boolean;
+    telegram_chat_id?: string;
+    whatsapp_id?: string;
+  }
 ): Promise<{ ok: boolean; msg: string }> {
   if (usuarioAlvo.perfil === 'ADMIN') {
     return { ok: false, msg: 'O administrador técnico único não pode ser rebaixado ou alterado aqui.' };
@@ -5004,10 +5355,13 @@ export async function editarUsuarioEquipe(
   }
 
   const empId = sessao.unidadeAtivaId;
+  const tgId = String(dados.telegram_chat_id ?? usuarioAlvo.telegram_chat_id ?? '').trim();
+  const zapId = String(dados.whatsapp_id ?? usuarioAlvo.whatsapp_id ?? '').replace(/\D/g, '').trim();
   const patch: Record<string, unknown> = {
     nome: dados.nome.trim(),
     email: dados.email.trim().toLowerCase(),
-    perfil: dados.perfil
+    perfil: dados.perfil,
+    telegram_chat_id: tgId || null
   };
   if (dados.username && dados.username.trim()) {
     const uname = dados.username
@@ -5036,6 +5390,20 @@ export async function editarUsuarioEquipe(
       .eq('id', usuarioAlvo.id)
       .eq('empresa_id', empId);
     if (error) return { ok: false, msg: error.message };
+    try {
+      const keyUsr = `USUARIOS_CONTATOS_${empId.toUpperCase()}`;
+      const localKeyUsr = `gn360_usr_contatos_${empId}`;
+      const mapa = await lerChaveConfigSaas<Record<string, { telegram_chat_id?: string; whatsapp_id?: string }>>(
+        client,
+        keyUsr,
+        localKeyUsr,
+        {}
+      );
+      mapa[usuarioAlvo.id] = { telegram_chat_id: tgId, whatsapp_id: zapId };
+      await gravarChaveConfigSaas(client, keyUsr, localKeyUsr, mapa);
+    } catch {
+      // non-blocking
+    }
     notificarPlanilhaPosMutacao(sessao);
     return { ok: true, msg: `Dados de ${dados.nome} atualizados!` };
   }
@@ -5047,6 +5415,8 @@ export async function editarUsuarioEquipe(
     u.nome = dados.nome.trim();
     u.email = dados.email.trim().toLowerCase();
     u.perfil = dados.perfil;
+    u.telegram_chat_id = tgId || undefined;
+    u.whatsapp_id = zapId || undefined;
     if (dados.ativo !== undefined) u.ativo = dados.ativo;
     if (patch.senha_hash) u.senha_hash = String(patch.senha_hash);
     saveLocalDb(db);
@@ -5177,6 +5547,7 @@ export async function recalcularValoresEstoque(
       detalhes: `${produtos.length} produto(s) | ${atualizados} margem(ns) corrigida(s) | Custo: ${formatarMoeda(totalCusto)} | Venda: ${formatarMoeda(totalVenda)}`,
       canal: 'WEB'
     });
+    notificarPlanilhaPosMutacao(sessao);
     return {
       ok: true,
       msg: `Estoque recalculado! ${atualizados} produto(s) atualizado(s). Valor Venda: ${formatarMoeda(totalVenda)}.`
@@ -5264,9 +5635,15 @@ const MASTER_SAAS_CFG_KEY = 'saas_master_cfg_v1';
 const MASTER_SAAS_COMPROVANTES_KEY = 'saas_master_comprovantes_v1';
 const MASTER_SAAS_FATURAS_KEY = 'saas_master_faturas_v1';
 
-export const APP_VERSION_SAAS = '2.0.0';
+export const APP_VERSION_SAAS = '2.1.0';
 
 const DEFAULT_CONFIG_MASTER_SAAS: ConfigMasterSaas = {
+  modo_cobranca: 'POR_MOVIMENTACAO',
+  faixa1_limite: 15000,
+  faixa1_valor: 120,
+  faixa2_limite: 40000,
+  faixa2_valor: 200,
+  faixa3_valor: 300,
   valor_start: 89,
   valor_pro: 169,
   valor_enterprise: 269,
@@ -5279,7 +5656,11 @@ const DEFAULT_CONFIG_MASTER_SAAS: ConfigMasterSaas = {
   link_checkout_pix: '',
   formas_pagamento_ativas: ['PIX', 'Cartão', 'Boleto', 'Transferência'],
   instrucoes_pagamento: '',
-  site_empresa_master: ''
+  site_empresa_master: '',
+  instagram_master: '',
+  facebook_master: '',
+  telegram_master: '',
+  whatsapp_master: ''
 };
 
 function lerJsonLocalStorage<T>(chave: string, fallback: T): T {
@@ -5346,6 +5727,273 @@ async function gravarChaveConfigSaas<T>(
       // ignore if config table is restricted
     }
   }
+}
+
+const SAAS_INDICACOES_CFG_KEY = 'SAAS_INDICACOES_V1';
+const SAAS_INDICACOES_LOCAL_KEY = 'saas_indicacoes_v1';
+
+export interface RegistroIndicacaoSaas {
+  indicado_empresa_id: string;
+  indicador_empresa_id: string;
+  codigo_usado: string;
+  criado_em: string;
+  creditado: boolean;
+  creditado_em?: string;
+}
+
+export interface LedgerIndicacoesSaas {
+  codigos_por_empresa: Record<string, string>;
+  creditos_por_empresa: Record<string, number>;
+  resgatados_por_empresa: Record<string, number>;
+  registros: RegistroIndicacaoSaas[];
+}
+
+export interface ResumoIndicacoesEmpresa {
+  codigo: string;
+  creditosDisponiveis: number;
+  creditosResgatados: number;
+  totalIndicados: number;
+  indicadosAtivos: number;
+  indicadosPendentes: number;
+}
+
+const DEFAULT_LEDGER_INDICACOES: LedgerIndicacoesSaas = {
+  codigos_por_empresa: {},
+  creditos_por_empresa: {},
+  resgatados_por_empresa: {},
+  registros: []
+};
+
+export function gerarCodigoIndicacaoEmpresa(empresaId: string): string {
+  const clean = String(empresaId || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '');
+  if (!clean) return 'MK-000000';
+  let hash = 2166136261;
+  for (let i = 0; i < clean.length; i++) {
+    hash ^= clean.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const hex = (hash >>> 0).toString(36).toUpperCase().padStart(6, '0').slice(0, 6);
+  return `MK-${hex}`;
+}
+
+export function obterModoCobrancaEmpresa(
+  empresaId?: string,
+  cfg?: ConfigMasterSaas | null
+): 'POR_MOVIMENTACAO' | 'FIXO_POR_PLANO' {
+  if (empresaId && cfg?.modalidades_por_empresa?.[empresaId]) {
+    return cfg.modalidades_por_empresa[empresaId] === 'FIXO_POR_PLANO'
+      ? 'FIXO_POR_PLANO'
+      : 'POR_MOVIMENTACAO';
+  }
+  return cfg?.modo_cobranca === 'FIXO_POR_PLANO' ? 'FIXO_POR_PLANO' : 'POR_MOVIMENTACAO';
+}
+
+export function calcularFaixaMovimentacao(
+  movimentacaoMes: number,
+  cfg?: ConfigMasterSaas | null,
+  empresaId?: string
+): {
+  modo: 'POR_MOVIMENTACAO' | 'FIXO_POR_PLANO';
+  faixaNumero: 1 | 2 | 3;
+  faixaLabel: string;
+  limiteLabel: string;
+  valorMensal: number;
+} {
+  const f1Lim = Number(cfg?.faixa1_limite) > 0 ? Number(cfg?.faixa1_limite) : 15000;
+  const f1Val = Number(cfg?.faixa1_valor) > 0 ? Number(cfg?.faixa1_valor) : 120;
+  const f2Lim = Number(cfg?.faixa2_limite) > f1Lim ? Number(cfg?.faixa2_limite) : 40000;
+  const f2Val = Number(cfg?.faixa2_valor) > 0 ? Number(cfg?.faixa2_valor) : 200;
+  const f3Val = Number(cfg?.faixa3_valor) > 0 ? Number(cfg?.faixa3_valor) : 300;
+  const modo = obterModoCobrancaEmpresa(empresaId, cfg);
+  const mov = Math.max(0, Number(movimentacaoMes) || 0);
+
+  if (mov <= f1Lim) {
+    return {
+      modo,
+      faixaNumero: 1,
+      faixaLabel: 'Faixa 1 (Sistema Completo)',
+      limiteLabel: `Até ${formatarMoeda(f1Lim)}/mês`,
+      valorMensal: f1Val
+    };
+  }
+  if (mov <= f2Lim) {
+    return {
+      modo,
+      faixaNumero: 2,
+      faixaLabel: 'Faixa 2 (Sistema Completo)',
+      limiteLabel: `De ${formatarMoeda(f1Lim)} até ${formatarMoeda(f2Lim)}/mês`,
+      valorMensal: f2Val
+    };
+  }
+  return {
+    modo,
+    faixaNumero: 3,
+    faixaLabel: 'Faixa 3 (Sistema Completo)',
+    limiteLabel: `Acima de ${formatarMoeda(f2Lim)}/mês`,
+    valorMensal: f3Val
+  };
+}
+
+async function lerLedgerIndicacoes(
+  client: ReturnType<typeof getTenantSupabaseClient>
+): Promise<LedgerIndicacoesSaas> {
+  const raw = await lerChaveConfigSaas<Partial<LedgerIndicacoesSaas>>(
+    client,
+    SAAS_INDICACOES_CFG_KEY,
+    SAAS_INDICACOES_LOCAL_KEY,
+    DEFAULT_LEDGER_INDICACOES
+  );
+  return {
+    codigos_por_empresa: raw?.codigos_por_empresa || {},
+    creditos_por_empresa: raw?.creditos_por_empresa || {},
+    resgatados_por_empresa: raw?.resgatados_por_empresa || {},
+    registros: Array.isArray(raw?.registros) ? raw.registros : []
+  };
+}
+
+export async function registrarIndicacaoEmpresa(
+  client: ReturnType<typeof getTenantSupabaseClient>,
+  indicadoEmpresaId: string,
+  codigoIndicador: string
+): Promise<void> {
+  const codigoNorm = String(codigoIndicador || '').trim().toUpperCase();
+  if (!codigoNorm || !indicadoEmpresaId) return;
+
+  const ledger = await lerLedgerIndicacoes(client);
+  let indicadorId = ledger.codigos_por_empresa[codigoNorm] || '';
+
+  if (!indicadorId) {
+    const localEmp = loadLocalDb().empresas.find(
+      (e) => gerarCodigoIndicacaoEmpresa(e.id) === codigoNorm
+    );
+    if (localEmp) indicadorId = localEmp.id;
+  }
+  if (!indicadorId && client) {
+    try {
+      const { data } = await client.from('empresas').select('id');
+      const found = (data || []).find(
+        (row: { id: string }) => gerarCodigoIndicacaoEmpresa(row.id) === codigoNorm
+      );
+      if (found?.id) indicadorId = found.id;
+    } catch {
+      // ignore if RLS blocks anon select
+    }
+  }
+
+  if (!indicadorId || indicadorId === indicadoEmpresaId) return;
+  if (ledger.registros.some((r) => r.indicado_empresa_id === indicadoEmpresaId)) return;
+
+  ledger.codigos_por_empresa[codigoNorm] = indicadorId;
+  const codigoNovo = gerarCodigoIndicacaoEmpresa(indicadoEmpresaId);
+  ledger.codigos_por_empresa[codigoNovo] = indicadoEmpresaId;
+  ledger.registros.push({
+    indicado_empresa_id: indicadoEmpresaId,
+    indicador_empresa_id: indicadorId,
+    codigo_usado: codigoNorm,
+    criado_em: new Date().toISOString(),
+    creditado: false
+  });
+  await gravarChaveConfigSaas(client, SAAS_INDICACOES_CFG_KEY, SAAS_INDICACOES_LOCAL_KEY, ledger);
+}
+
+export async function creditarIndicacaoSePrimeiroPagamento(
+  client: ReturnType<typeof getTenantSupabaseClient>,
+  indicadoEmpresaId: string
+): Promise<{ creditado: boolean; indicadorEmpresaId?: string }> {
+  if (!indicadoEmpresaId) return { creditado: false };
+  const ledger = await lerLedgerIndicacoes(client);
+  const reg = ledger.registros.find(
+    (r) => r.indicado_empresa_id === indicadoEmpresaId && !r.creditado
+  );
+  if (!reg) return { creditado: false };
+
+  reg.creditado = true;
+  reg.creditado_em = new Date().toISOString();
+  ledger.creditos_por_empresa[reg.indicador_empresa_id] =
+    (Number(ledger.creditos_por_empresa[reg.indicador_empresa_id]) || 0) + 1;
+
+  await gravarChaveConfigSaas(client, SAAS_INDICACOES_CFG_KEY, SAAS_INDICACOES_LOCAL_KEY, ledger);
+  return { creditado: true, indicadorEmpresaId: reg.indicador_empresa_id };
+}
+
+export async function obterResumoIndicacoesEmpresa(
+  sessao: SessaoAtiva
+): Promise<ResumoIndicacoesEmpresa> {
+  const empId = sessao.empresa.id;
+  const codigo = gerarCodigoIndicacaoEmpresa(empId);
+  const client = getTenantSupabaseClient(sessao);
+  const ledger = await lerLedgerIndicacoes(client);
+
+  if (ledger.codigos_por_empresa[codigo] !== empId) {
+    ledger.codigos_por_empresa[codigo] = empId;
+    await gravarChaveConfigSaas(client, SAAS_INDICACOES_CFG_KEY, SAAS_INDICACOES_LOCAL_KEY, ledger);
+  }
+
+  const meusRegistros = ledger.registros.filter((r) => r.indicador_empresa_id === empId);
+  const indicadosAtivos = meusRegistros.filter((r) => r.creditado).length;
+  return {
+    codigo,
+    creditosDisponiveis: Math.max(0, Number(ledger.creditos_por_empresa[empId]) || 0),
+    creditosResgatados: Math.max(0, Number(ledger.resgatados_por_empresa[empId]) || 0),
+    totalIndicados: meusRegistros.length,
+    indicadosAtivos,
+    indicadosPendentes: meusRegistros.length - indicadosAtivos
+  };
+}
+
+export async function resgatarMensalidadeGratisIndicacao(
+  sessao: SessaoAtiva
+): Promise<{ ok: boolean; msg: string; novoValidoAte?: string }> {
+  const empId = sessao.empresa.id;
+  const client = getTenantSupabaseClient(sessao);
+  const ledger = await lerLedgerIndicacoes(client);
+  const disponiveis = Math.max(0, Number(ledger.creditos_por_empresa[empId]) || 0);
+
+  if (disponiveis < 1) {
+    return { ok: false, msg: 'Você não possui créditos de mensalidade grátis disponíveis.' };
+  }
+
+  const baseMs = Math.max(
+    Date.now(),
+    sessao.empresa.valido_ate ? new Date(`${sessao.empresa.valido_ate}T12:00:00`).getTime() : 0
+  );
+  const novoValidoAte = new Date(baseMs + 30 * 86400000).toISOString().slice(0, 10);
+
+  ledger.creditos_por_empresa[empId] = disponiveis - 1;
+  ledger.resgatados_por_empresa[empId] =
+    (Number(ledger.resgatados_por_empresa[empId]) || 0) + 1;
+  await gravarChaveConfigSaas(client, SAAS_INDICACOES_CFG_KEY, SAAS_INDICACOES_LOCAL_KEY, ledger);
+
+  if (client) {
+    await client
+      .from('empresas')
+      .update({ status_assinatura: 'ATIVO', valido_ate: novoValidoAte })
+      .eq('id', empId);
+  }
+  const db = loadLocalDb();
+  const empLocal = db.empresas.find((e) => e.id === empId);
+  if (empLocal) {
+    empLocal.status_assinatura = 'ATIVO';
+    empLocal.valido_ate = novoValidoAte;
+    saveLocalDb(db);
+  }
+
+  return {
+    ok: true,
+    novoValidoAte,
+    msg: `Mensalidade grátis aplicada! Sua licença foi estendida até ${formatarDataBr(novoValidoAte)}.`
+  };
+}
+
+export async function obterCreditosIndicacaoMapa(): Promise<Record<string, number>> {
+  const ledger = lerJsonLocalStorage<LedgerIndicacoesSaas>(
+    SAAS_INDICACOES_LOCAL_KEY,
+    DEFAULT_LEDGER_INDICACOES
+  );
+  return ledger.creditos_por_empresa || {};
 }
 
 async function notificarAdminSaasTelegram(cfg: ConfigMasterSaas, mensagem: string): Promise<void> {
@@ -5718,9 +6366,13 @@ export async function analisarComprovanteSaasAdmin(
         valido_ate: undefined
       });
     }
+    const client = getTenantSupabaseClient(sessao);
+    const bonusIndicacao = await creditarIndicacaoSePrimeiroPagamento(client, alvo.empresa_id);
     return {
       ok: true,
-      msg: `Comprovante de ${alvo.empresa_nome} aprovado! Fatura registrada e empresa liberada.`
+      msg: bonusIndicacao.creditado
+        ? `Comprovante de ${alvo.empresa_nome} aprovado! Fatura registrada, empresa liberada e +1 mensalidade grátis creditada ao indicador.`
+        : `Comprovante de ${alvo.empresa_nome} aprovado! Fatura registrada e empresa liberada.`
     };
   }
 

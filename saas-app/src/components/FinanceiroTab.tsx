@@ -942,7 +942,7 @@ export function FinanceiroTab({
                             </div>
                           )}
                         </td>
-                        <td style={{ textAlign: 'right' }}>
+                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                           {cancelada ? (
                             <span style={{ fontSize: 12, fontWeight: 700, color: '#94a3b8' }}>
                               Cancelada
@@ -952,12 +952,12 @@ export function FinanceiroTab({
                               Quitada
                             </span>
                           ) : (
-                            <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                            <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'nowrap', alignItems: 'center', justifyContent: 'flex-end' }}>
                               <button
                                 type="button"
                                 disabled={busy}
                                 className="btn btn-success"
-                                style={{ padding: '6px 12px', fontSize: 12 }}
+                                style={{ padding: '6px 12px', fontSize: 12, whiteSpace: 'nowrap' }}
                                 onClick={() => abrirModalConfirmarPagamento(conta)}
                               >
                                 {contaPagarEhComissao(conta)
@@ -971,7 +971,7 @@ export function FinanceiroTab({
                                   type="button"
                                   disabled={busy}
                                   className="btn btn-danger"
-                                  style={{ padding: '6px 10px', fontSize: 12 }}
+                                  style={{ padding: '6px 10px', fontSize: 12, whiteSpace: 'nowrap' }}
                                   onClick={() => {
                                     setContaCancelarModal(conta);
                                     setMotivoCancelamento('');

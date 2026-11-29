@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { Bike, CheckCircle2, MapPin, Minus, Phone, Plus, Printer, Trash2, UserPlus, X, XCircle } from 'lucide-react';
 import type {
   Cliente,
@@ -54,23 +54,6 @@ export function DeliveryTab({
   onAtualizar
 }: DeliveryTabProps) {
   const [autoPrint, setAutoPrint] = useState<boolean>(() => getAutoPrintDeliveryEmpresa(sessao.unidadeAtivaId));
-  const seenPedidosRef = useRef<Set<string> | null>(null);
-
-  useEffect(() => {
-    const idsAtuais = new Set(pedidos.map((p) => p.id));
-    if (seenPedidosRef.current === null) {
-      seenPedidosRef.current = idsAtuais;
-      return;
-    }
-    if (autoPrint) {
-      const novos = pedidos.filter((p) => !seenPedidosRef.current!.has(p.id) && p.status === 'PENDENTE');
-      for (const novo of novos) {
-        beep();
-        imprimirCupomTermicoDelivery(novo, sessao.empresa);
-      }
-    }
-    seenPedidosRef.current = idsAtuais;
-  }, [pedidos, autoPrint, sessao.empresa]);
   const [cliente, setCliente] = useState('');
   const [telefone, setTelefone] = useState('');
   const [endereco, setEndereco] = useState('');
@@ -605,11 +588,18 @@ export function DeliveryTab({
                 }}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                  <div>
-                    <strong>
-                      {ped.pedido} — {ped.cliente}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <strong style={{ fontSize: 14.5 }}>
+                      #{ped.pedido} — {ped.cliente}
                     </strong>
-                    <span style={{ fontSize: 11.5, color: 'var(--text-muted)', marginLeft: 8 }}>
+                    <span className="badge badge-purple" style={{ fontSize: 10.5 }}>
+                      {String(ped.pedido || '').includes('BOT TG')
+                        ? 'Telegram'
+                        : String(ped.pedido || '').includes('BOT ZAP')
+                        ? 'WhatsApp'
+                        : 'Manual'}
+                    </span>
+                    <span style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                       {formatarDataHoraBr(ped.data_hora)}
                     </span>
                   </div>
@@ -626,30 +616,57 @@ export function DeliveryTab({
                   </span>
                 </div>
 
-                <div style={{ fontSize: 12, color: '#cbd5e1', display: 'flex', flexWrap: 'wrap', gap: 12 }}>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                    <MapPin size={12} color="#38bdf8" /> {ped.endereco}
+                <div style={{ fontSize: 12.5, color: '#cbd5e1', display: 'flex', flexWrap: 'wrap', gap: 14 }}>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                    <MapPin size={13} color="#38bdf8" /> {ped.endereco || 'Endereço não informado'}
                   </span>
                   {ped.telefone && (
-                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      <Phone size={12} color="#34d399" /> {ped.telefone}
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                      <Phone size={13} color="#34d399" /> {ped.telefone}
                     </span>
                   )}
                 </div>
 
-                {ped.observacoes && (
-                  <div style={{ fontSize: 11.5, color: '#fde68a' }}>
-                    Obs: {ped.observacoes}
-                  </div>
-                )}
+                {(() => {
+                  const obsLimpa = String(ped.observacoes || '').trim();
+                  const ehResumoLegado =
+                    !obsLimpa ||
+                    /^ver itens$/i.test(obsLimpa) ||
+                    ((ped.itens || []).length > 0 && /^\d+x\s+/i.test(obsLimpa) && !obsLimpa.includes('Ref:') && !obsLimpa.includes('Troco'));
+                  if (ehResumoLegado) return null;
+                  return (
+                    <div style={{ fontSize: 12, color: '#fde68a', background: 'rgba(245,158,11,0.1)', padding: '5px 8px', borderRadius: 6 }}>
+                      <strong>Obs:</strong> {obsLimpa}
+                    </div>
+                  );
+                })()}
 
-                <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                  {ped.itens.map((i) => `${i.quantidade}x ${i.produto_nome}`).join(' • ')}
+                <div
+                  style={{
+                    fontSize: 12.5,
+                    color: '#e2e8f0',
+                    background: 'rgba(2, 6, 23, 0.35)',
+                    padding: '8px 10px',
+                    borderRadius: 8,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 3
+                  }}
+                >
+                  {(ped.itens || []).map((i, idx) => (
+                    <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                      <span>➡️ <strong>{i.quantidade}x</strong> {i.produto_nome}</span>
+                      <span style={{ color: 'var(--text-muted)' }}>{formatarMoeda(i.subtotal || i.quantidade * i.preco_unitario)}</span>
+                    </div>
+                  ))}
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, paddingTop: 4, borderTop: '1px dashed rgba(148,163,184,0.2)' }}>
                   <div>
-                    <strong style={{ color: '#34d399', fontSize: 15 }}>{formatarMoeda(ped.total)}</strong>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                      Produtos: {formatarMoeda(ped.valor_produtos)} + Taxa: {formatarMoeda(ped.taxa_entrega)}
+                    </div>
+                    <strong style={{ color: '#34d399', fontSize: 15 }}>Total: {formatarMoeda(ped.total)}</strong>
                     <span style={{ fontSize: 11.5, color: 'var(--text-muted)', marginLeft: 8 }}>
                       ({ped.forma_pagamento}) {ped.entregador ? `• 🛵 ${ped.entregador}` : ''}
                     </span>

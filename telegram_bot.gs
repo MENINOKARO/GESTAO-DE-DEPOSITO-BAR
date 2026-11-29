@@ -771,8 +771,8 @@ function exibirProdutosCategoriaCliente(chatId, categoria, messageId) {
   const keyboard = [];
 
   produtos.forEach((p, idx) => {
-    txt += `<b>${idx + 1}. ${p.nome}</b>\n` +
-           `   💵 R$ ${p.preco.toFixed(2).replace('.', ',')}  |  📦 <i>Estoque: ${p.est} un.</i>\n\n`;
+    txt += `➡️ <b>${idx + 1}. ${p.nome}</b>\n` +
+           `     💵 R$ ${p.preco.toFixed(2).replace('.', ',')}  |  📦 <i>Estoque: ${p.est} un.</i>\n\n`;
     
     const botoesLinha = [
       { text: `➕1 ${p.nome.slice(0, 16)}`, callback_data: `cadd_${p.rowIdx}_1` }
@@ -1006,7 +1006,7 @@ function finalizarPedidoCliente(chatId, formaPgto, trocoInfo) {
 
     cart.itens.forEach((it, idx) => {
       const sub = Number(it.qtd) * Number(it.preco);
-      resumoItens += `• ${it.qtd}x ${it.nome} - R$ ${sub.toFixed(2).replace('.', ',')}\n`;
+      resumoItens += `➡️ ${it.qtd}x ${it.nome} - R$ ${sub.toFixed(2).replace('.', ',')}\n`;
       inserirLinhaPadronizadaNoTopo(itensSh, [
         pedido,
         it.nome,
@@ -1085,7 +1085,7 @@ function finalizarPedidoCliente(chatId, formaPgto, trocoInfo) {
       const cache = CacheService.getScriptCache();
       cache.put('state_' + chatId, 'AWAITING_DELIVERY_PIX_RECEIPT:' + pedido, 3600);
     } else {
-      let msgCliente = `🎉 <b>PEDIDO RECEBIDO COM SUCESSO!</b>\n\n` +
+      let msgCliente = `🎉 <b>Resumo do Pedido</b> — Recebido com sucesso!\n\n` +
                        `📦 <b>Pedido:</b> <code>#DEL-${pedido}</code>\n` +
                        `🏢 <b>Estabelecimento:</b> ${nomeDeposito}\n` +
                        `👤 <b>Cliente:</b> ${cart.nomeCliente}\n` +
@@ -6770,6 +6770,43 @@ function _executarDoPostTelegram(e) {
       cache.remove('state_' + chatId);
       const cart = obterCarrinhoCliente(chatId);
       cart.nomeCliente = nomeInput;
+
+      // Busca automática na aba CLIENTES
+      let cliEncontrado = null;
+      try {
+        const shCli = SpreadsheetApp.getActive().getSheetByName('CLIENTES');
+        if (shCli && shCli.getLastRow() > 1) {
+          const dCli = shCli.getDataRange().getValues();
+          const termo = nomeInput.toLowerCase();
+          for (let i = 1; i < dCli.length; i++) {
+            const nomeRow = String(dCli[i][0] || '').trim();
+            const telRow = String(dCli[i][1] || '').trim();
+            const endRow = String(dCli[i][2] || '').trim();
+            if (nomeRow && nomeRow.toLowerCase().indexOf(termo) !== -1 && endRow) {
+              cliEncontrado = { nome: nomeRow, tel: telRow, end: endRow };
+              break;
+            }
+          }
+        }
+      } catch(eCli) {}
+
+      if (cliEncontrado) {
+        cart.nomeCliente = cliEncontrado.nome;
+        if (cliEncontrado.tel) cart.telefone = cliEncontrado.tel;
+        cart.endereco = cliEncontrado.end;
+        salvarCarrinhoCliente(chatId, cart);
+        cache.put('state_' + chatId, 'AWAITING_CLIENT_ADDR_CONFIRM', 600);
+        const txtEnc = `👋 <b>Encontrei seu cadastro no sistema!</b>\n\n` +
+                       `👤 <b>Nome:</b> ${cliEncontrado.nome}\n` +
+                       `📞 <b>Telefone:</b> ${cliEncontrado.tel || 'Não informado'}\n` +
+                       `📍 <b>Endereço:</b> ${cliEncontrado.end}\n\n` +
+                       `Deseja entregar neste endereço?\n` +
+                       `➡️ <b>1</b> - Sim, usar este endereço\n` +
+                       `➡️ <b>2</b> - Informar outro endereço`;
+        enviarMensagemTelegram(txtEnc, { inline_keyboard: [[{ text: "❌ Cancelar", callback_data: "client_view_cart" }]] }, chatId);
+        return HtmlService.createHtmlOutput("OK");
+      }
+
       salvarCarrinhoCliente(chatId, cart);
 
       cache.put('state_' + chatId, 'AWAITING_CLIENT_PHONE', 600);
@@ -6778,6 +6815,22 @@ function _executarDoPostTelegram(e) {
                   `📞 <b>Qual é o seu Telefone / WhatsApp com DDD?</b>\n` +
                   `<i>Digite seu número no chat abaixo:</i>`;
       enviarMensagemTelegram(txt, { inline_keyboard: [[{ text: "❌ Cancelar", callback_data: "client_view_cart" }]] }, chatId);
+      return HtmlService.createHtmlOutput("OK");
+    }
+
+    if (userState === 'AWAITING_CLIENT_ADDR_CONFIRM' && !text.startsWith('/')) {
+      const resp = text.trim().toUpperCase();
+      cache.remove('state_' + chatId);
+      if (resp === '1' || resp === 'SIM') {
+        exibirOpcoesPagamentoCliente(chatId, null);
+        return HtmlService.createHtmlOutput("OK");
+      }
+      cache.put('state_' + chatId, 'AWAITING_CLIENT_ADDR', 600);
+      enviarMensagemTelegram(
+        `📍 <b>Informe o novo Endereço Completo de Entrega:</b>\n<i>Rua, Número, Bairro, Complemento e Referência:</i>`,
+        { inline_keyboard: [[{ text: "❌ Cancelar", callback_data: "client_view_cart" }]] },
+        chatId
+      );
       return HtmlService.createHtmlOutput("OK");
     }
 

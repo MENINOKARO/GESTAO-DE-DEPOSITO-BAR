@@ -46,6 +46,7 @@ export interface Usuario {
   perfil: PerfilUsuario;
   ativo: boolean;
   telegram_chat_id?: string;
+  whatsapp_id?: string;
   ultimo_acesso?: string;
 }
 
@@ -71,6 +72,7 @@ export interface Produto {
   margem_pct: number;
   preco_sugerido: number;
   estoque_atual: number;
+  data_validade?: string;
   ativo: boolean;
 }
 
@@ -363,6 +365,13 @@ export interface FaturaSaas {
 }
 
 export interface ConfigMasterSaas {
+  modo_cobranca?: 'POR_MOVIMENTACAO' | 'FIXO_POR_PLANO';
+  modalidades_por_empresa?: Record<string, 'POR_MOVIMENTACAO' | 'FIXO_POR_PLANO'>;
+  faixa1_limite?: number;
+  faixa1_valor?: number;
+  faixa2_limite?: number;
+  faixa2_valor?: number;
+  faixa3_valor?: number;
   valor_start: number;
   valor_pro: number;
   valor_enterprise: number;
@@ -382,6 +391,10 @@ export interface ConfigMasterSaas {
   resend_remetente?: string;
   github_repo?: string;
   site_empresa_master?: string;
+  instagram_master?: string;
+  facebook_master?: string;
+  telegram_master?: string;
+  whatsapp_master?: string;
 }
 
 export interface MasterSaasSnapshot {

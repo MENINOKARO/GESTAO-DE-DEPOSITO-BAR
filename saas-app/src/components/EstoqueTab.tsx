@@ -53,6 +53,7 @@ export function EstoqueTab({
   onAtualizar
 }: EstoqueTabProps) {
   const [busca, setBusca] = useState('');
+  const [filtroEstoque, setFiltroEstoque] = useState<'TODOS' | 'CRITICO' | 'VALIDADE_PROXIMA' | 'VENCIDOS'>('TODOS');
   const [modalAberto, setModalAberto] = useState(false);
   const [modoNovo, setModoNovo] = useState(false);
   const [editId, setEditId] = useState<string>('');
@@ -65,6 +66,7 @@ export function EstoqueTab({
   const [margemPct, setMargemPct] = useState('');
   const [estoqueAtual, setEstoqueAtual] = useState('0');
   const [estoqueMinimo, setEstoqueMinimo] = useState('5');
+  const [dataValidade, setDataValidade] = useState('');
   const [deltaAjusteModal, setDeltaAjusteModal] = useState('0');
 
   const [salvando, setSalvando] = useState(false);
@@ -188,16 +190,57 @@ export function EstoqueTab({
     };
   }, [produtos]);
 
+  function diasParaValidade(dataValidade?: string): number | null {
+    if (!dataValidade) return null;
+    const ms = new Date(`${dataValidade}T12:00:00`).getTime();
+    if (Number.isNaN(ms)) return null;
+    return Math.ceil((ms - Date.now()) / 86400000);
+  }
+
+  const contagemFiltros = useMemo(() => {
+    let critico = 0;
+    let valProx = 0;
+    let vencidos = 0;
+    for (const p of produtos) {
+      if (p.estoque_atual <= p.estoque_minimo) critico += 1;
+      const d = diasParaValidade(p.data_validade);
+      if (d !== null && p.estoque_atual > 0) {
+        if (d <= 0) vencidos += 1;
+        else if (d <= 15) valProx += 1;
+      }
+    }
+    return { critico, valProx, vencidos };
+  }, [produtos]);
+
   const filtradosOrdenados = useMemo(() => {
     const q = busca.trim().toLowerCase();
     const filtrados = produtos.filter((p) => {
-      if (!q) return true;
-      return (
-        p.nome.toLowerCase().includes(q) ||
-        p.categoria.toLowerCase().includes(q) ||
-        String(p.id).toLowerCase().includes(q)
-      );
+      if (q) {
+        const matchTexto =
+          p.nome.toLowerCase().includes(q) ||
+          p.categoria.toLowerCase().includes(q) ||
+          String(p.id).toLowerCase().includes(q);
+        if (!matchTexto) return false;
+      }
+      if (filtroEstoque === 'CRITICO') return p.estoque_atual <= p.estoque_minimo;
+      if (filtroEstoque === 'VALIDADE_PROXIMA') {
+        const d = diasParaValidade(p.data_validade);
+        return d !== null && d > 0 && d <= 15 && p.estoque_atual > 0;
+      }
+      if (filtroEstoque === 'VENCIDOS') {
+        const d = diasParaValidade(p.data_validade);
+        return d !== null && d <= 0 && p.estoque_atual > 0;
+      }
+      return true;
     });
+
+    if (filtroEstoque === 'VALIDADE_PROXIMA' || filtroEstoque === 'VENCIDOS') {
+      return filtrados.sort((a, b) => {
+        const da = diasParaValidade(a.data_validade) ?? 99999;
+        const db = diasParaValidade(b.data_validade) ?? 99999;
+        return da - db;
+      });
+    }
 
     // Estoque > 0 primeiro, depois esgotados; ordem alfabética
     return filtrados.sort((a, b) => {
@@ -206,7 +249,7 @@ export function EstoqueTab({
       if (hasA !== hasB) return hasB - hasA;
       return a.nome.localeCompare(b.nome, 'pt-BR');
     });
-  }, [produtos, busca]);
+  }, [produtos, busca, filtroEstoque]);
 
   const custoNum = parseFloat(custoMedio) || 0;
   const vendaNum = parseFloat(precoVenda) || 0;
@@ -268,6 +311,7 @@ export function EstoqueTab({
     setMargemPct(calcularMargemDeValores(p.custo_medio, p.preco_venda));
     setEstoqueAtual(String(p.estoque_atual));
     setEstoqueMinimo(String(p.estoque_minimo));
+    setDataValidade(p.data_validade || '');
     setDeltaAjusteModal('0');
   }
 
@@ -287,6 +331,7 @@ export function EstoqueTab({
     setMargemPct('');
     setEstoqueAtual('0');
     setEstoqueMinimo('5');
+    setDataValidade('');
     setDeltaAjusteModal('0');
     setModalAberto(true);
   }
@@ -311,7 +356,8 @@ export function EstoqueTab({
         preco_venda: parseFloat(precoVenda) || 0,
         custo_medio: parseFloat(custoMedio) || 0,
         estoque_atual: parseFloat(estoqueAtual) || 0,
-        estoque_minimo: parseFloat(estoqueMinimo) || 0
+        estoque_minimo: parseFloat(estoqueMinimo) || 0,
+        data_validade: dataValidade.trim()
       });
       if (res.ok) {
         setModalAberto(false);
@@ -847,8 +893,44 @@ export function EstoqueTab({
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
-          <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            Exibindo <strong>{filtradosOrdenados.length}</strong> produto(s)
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)', marginRight: 4 }}>
+              Exibindo <strong>{filtradosOrdenados.length}</strong>:
+            </span>
+            <button
+              type="button"
+              className={`btn btn-xs ${filtroEstoque === 'TODOS' ? 'btn-primary' : ''}`}
+              onClick={() => setFiltroEstoque('TODOS')}
+            >
+              Todos ({produtos.length})
+            </button>
+            <button
+              type="button"
+              className={`btn btn-xs ${filtroEstoque === 'CRITICO' ? 'btn-primary' : ''}`}
+              onClick={() => setFiltroEstoque('CRITICO')}
+            >
+              Crítico ({contagemFiltros.critico})
+            </button>
+            {contagemFiltros.valProx > 0 && (
+              <button
+                type="button"
+                className={`btn btn-xs ${filtroEstoque === 'VALIDADE_PROXIMA' ? 'btn-primary' : ''}`}
+                style={{ borderColor: 'rgba(245, 158, 11, 0.55)', color: '#fbbf24' }}
+                onClick={() => setFiltroEstoque('VALIDADE_PROXIMA')}
+              >
+                ⏳ Validade Próxima ({contagemFiltros.valProx})
+              </button>
+            )}
+            {contagemFiltros.vencidos > 0 && (
+              <button
+                type="button"
+                className={`btn btn-xs ${filtroEstoque === 'VENCIDOS' ? 'btn-danger' : ''}`}
+                style={{ borderColor: 'rgba(239, 68, 68, 0.55)', color: '#f87171' }}
+                onClick={() => setFiltroEstoque('VENCIDOS')}
+              >
+                🚨 Vencidos ({contagemFiltros.vencidos})
+              </button>
+            )}
           </div>
           <div style={{ display: 'flex', gap: 6 }}>
             <button
@@ -888,7 +970,20 @@ export function EstoqueTab({
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                     <code style={{ color: '#38bdf8', fontSize: 11.5 }}>{p.id}</code>
-                    {!isVendedor && statusBadge}
+                    {!isVendedor && (
+                      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                        {(() => {
+                          const dVal = diasParaValidade(p.data_validade);
+                          if (dVal === null || dVal > 15 || p.estoque_atual <= 0) return null;
+                          return (
+                            <span className={`badge ${dVal <= 0 ? 'badge-danger' : 'badge-warn'}`}>
+                              {dVal <= 0 ? 'VENCIDO' : `VAL. ${dVal}d`}
+                            </span>
+                          );
+                        })()}
+                        {statusBadge}
+                      </div>
+                    )}
                   </div>
 
                   <div>
@@ -978,13 +1073,50 @@ export function EstoqueTab({
                           {[p.marca, p.volume].filter(Boolean).join(' • ')}
                         </div>
                       )}
+                      {(() => {
+                        if (!p.data_validade) return null;
+                        const ms = new Date(`${p.data_validade}T12:00:00`).getTime();
+                        if (Number.isNaN(ms)) return null;
+                        const dias = Math.ceil((ms - Date.now()) / 86400000);
+                        if (dias > 15) {
+                          return (
+                            <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                              Validade: {p.data_validade.split('-').reverse().join('/')}
+                            </div>
+                          );
+                        }
+                        return (
+                          <div style={{ marginTop: 2 }}>
+                            <span className={`badge ${dias <= 0 ? 'badge-danger' : 'badge-warn'}`}>
+                              {dias <= 0
+                                ? `VENCIDO (${p.data_validade.split('-').reverse().join('/')})`
+                                : `Vence em ${dias}d — Promover venda`}
+                            </span>
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td>{p.categoria}</td>
                     <td style={{ color: '#34d399', fontWeight: 700 }}>{formatarMoeda(p.preco_venda)}</td>
                     {!isVendedor && <td>{formatarMoeda(p.custo_medio)}</td>}
                     <td style={{ fontWeight: 700 }}>{p.estoque_atual} un</td>
                     {!isVendedor && <td>{p.estoque_minimo} un</td>}
-                    {!isVendedor && <td>{statusBadge}</td>}
+                    {!isVendedor && (
+                      <td>
+                        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
+                          {statusBadge}
+                          {(() => {
+                            const dVal = diasParaValidade(p.data_validade);
+                            if (dVal === null || dVal > 15 || p.estoque_atual <= 0) return null;
+                            return (
+                              <span className={`badge ${dVal <= 0 ? 'badge-danger' : 'badge-warn'}`}>
+                                {dVal <= 0 ? 'VENCIDO' : `VAL. ${dVal}d`}
+                              </span>
+                            );
+                          })()}
+                        </div>
+                      </td>
+                    )}
                     <td>
                       <button
                         type="button"
@@ -1177,7 +1309,7 @@ export function EstoqueTab({
                 )}
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: modoNovo ? '1fr 1fr' : '1fr 1.6fr', gap: 10 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <div>
                   <label className="field-label">Estoque Mínimo</label>
                   <input
@@ -1189,59 +1321,76 @@ export function EstoqueTab({
                     disabled={!podeEditar}
                   />
                 </div>
-
-                {modoNovo ? (
-                  <div>
-                    <label className="field-label">Estoque Inicial</label>
-                    <input
-                      type="number"
-                      min="0"
-                      className="field-input"
-                      value={estoqueAtual}
-                      onChange={(e) => setEstoqueAtual(e.target.value)}
-                    />
-                  </div>
-                ) : (
-                  podeEditar && (
-                    <div>
-                      <label className="field-label">Ajuste Rápido (+ ou -) → Novo: {novoSaldoPreview} un</label>
-                      <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                        <button
-                          type="button"
-                          className="btn btn-xs"
-                          onClick={() => setDeltaAjusteModal(String((parseFloat(deltaAjusteModal) || 0) - 1))}
-                        >
-                          <Minus size={12} />
-                        </button>
-                        <input
-                          type="number"
-                          step="1"
-                          className="field-input"
-                          style={{ textAlign: 'center' }}
-                          value={deltaAjusteModal}
-                          onChange={(e) => setDeltaAjusteModal(e.target.value)}
-                        />
-                        <button
-                          type="button"
-                          className="btn btn-xs"
-                          onClick={() => setDeltaAjusteModal(String((parseFloat(deltaAjusteModal) || 0) + 1))}
-                        >
-                          <Plus size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-primary btn-xs"
-                          style={{ whiteSpace: 'nowrap', padding: '8px 10px' }}
-                          onClick={handleAplicarAjusteSaldoModal}
-                          disabled={salvando}
-                        >
-                          📦 Ajustar Saldo
-                        </button>
-                      </div>
-                    </div>
-                  )
-                )}
+                <div>
+                  <label className="field-label">Data de Validade (opcional)</label>
+                  <input
+                    type="date"
+                    className="field-input"
+                    value={dataValidade}
+                    onChange={(e) => setDataValidade(e.target.value)}
+                    disabled={!podeEditar}
+                  />
+                </div>
               </div>
+
+              {modoNovo ? (
+                <div>
+                  <label className="field-label">Estoque Inicial</label>
+                  <input
+                    type="number"
+                    min="0"
+                    className="field-input"
+                    value={estoqueAtual}
+                    onChange={(e) => setEstoqueAtual(e.target.value)}
+                  />
+                </div>
+              ) : (
+                podeEditar && (
+                  <div
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 10,
+                      background: 'rgba(15, 23, 42, 0.55)',
+                      border: '1px solid var(--border)'
+                    }}
+                  >
+                    <label className="field-label">Ajuste Rápido (+ ou -) → Novo: {novoSaldoPreview} un</label>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        onClick={() => setDeltaAjusteModal(String((parseFloat(deltaAjusteModal) || 0) - 1))}
+                      >
+                        <Minus size={12} />
+                      </button>
+                      <input
+                        type="number"
+                        step="1"
+                        className="field-input"
+                        style={{ textAlign: 'center', width: 104, minWidth: 96 }}
+                        value={deltaAjusteModal}
+                        onChange={(e) => setDeltaAjusteModal(e.target.value)}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        onClick={() => setDeltaAjusteModal(String((parseFloat(deltaAjusteModal) || 0) + 1))}
+                      >
+                        <Plus size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-xs"
+                        style={{ whiteSpace: 'nowrap', padding: '8px 12px', marginLeft: 'auto' }}
+                        onClick={handleAplicarAjusteSaldoModal}
+                        disabled={salvando}
+                      >
+                        📦 Ajustar Saldo
+                      </button>
+                    </div>
+                  </div>
+                )
+              )}
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8, paddingTop: 12, borderTop: '1px solid var(--border-subtle)' }}>
                 <button type="button" className="btn" onClick={() => setModalAberto(false)}>

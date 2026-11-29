@@ -19,6 +19,12 @@ export function DashboardTab({
 }: DashboardTabProps) {
   const { kpis, vendas, produtos, contasPagar, ultimoFechamentoFiscal } = snapshot;
   const criticos = produtos.filter((p) => p.estoque_atual <= p.estoque_minimo);
+  const validadeProxima = produtos.filter((p) => {
+    if (!p.data_validade || p.estoque_atual <= 0) return false;
+    const ms = new Date(`${p.data_validade}T12:00:00`).getTime();
+    if (Number.isNaN(ms)) return false;
+    return Math.ceil((ms - Date.now()) / 86400000) <= 15;
+  });
 
   const hoje = new Date();
   const hojeYmd = hoje.toISOString().slice(0, 10);
@@ -272,6 +278,41 @@ export function DashboardTab({
         </div>
       </div>
 
+      {validadeProxima.length > 0 && (
+        <div
+          className="panel-card"
+          style={{
+            borderColor: 'rgba(245, 158, 11, 0.45)',
+            background: 'rgba(245, 158, 11, 0.08)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 12,
+            flexWrap: 'wrap'
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <AlertTriangle size={20} color="#fbbf24" />
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 13.5, color: '#fde68a' }}>
+                Atenção: {validadeProxima.length} produto(s) com validade próxima ou vencida!
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                Coloque para vender mais rápido ou em combos/promoções:{' '}
+                {validadeProxima
+                  .slice(0, 3)
+                  .map((p) => `${p.nome} (${String(p.data_validade).split('-').reverse().join('/')})`)
+                  .join(', ')}
+                {validadeProxima.length > 3 ? ` e mais ${validadeProxima.length - 3}...` : ''}
+              </div>
+            </div>
+          </div>
+          <button type="button" className="btn btn-xs btn-primary" onClick={() => onIrAba('estoque')}>
+            Ver no Estoque <ArrowRight size={13} />
+          </button>
+        </div>
+      )}
+
       {/* FEED DE VENDAS RECENTES (6 COLUNAS) & ESTOQUE CRÍTICO */}
       <div className="grid-2">
         <div className="panel-card">
@@ -324,15 +365,13 @@ export function DashboardTab({
         <div className="panel-card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
             <h3 style={{ fontSize: 16 }}>Reposição de Estoque &amp; Pendências</h3>
-            {podeVerFinanceiro && (
-              <button
-                type="button"
-                className="btn"
-                onClick={() => (onIrParaObrigacoes ? onIrParaObrigacoes() : onIrAba('financeiro'))}
-              >
-                Ver Obrigações ({kpis.obrigacoesPendentesCount})
-              </button>
-            )}
+            <button
+              type="button"
+              className="btn"
+              onClick={() => onIrAba('estoque')}
+            >
+              Ir ao Estoque ({criticos.length})
+            </button>
           </div>
           <div className="table-wrap">
             <table className="data-table">

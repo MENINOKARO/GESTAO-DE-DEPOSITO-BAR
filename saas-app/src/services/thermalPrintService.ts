@@ -537,14 +537,44 @@ type EmpresaCabecalho =
   | string
   | (Pick<Empresa, 'id' | 'nome'> & Partial<Pick<Empresa, 'telefone' | 'endereco' | 'cidade' | 'cnpj' | 'chave_pix'>>);
 
-function getSiteMasterRodape(): string {
+function getRedesEmpresaRodape(empresaId?: string): { instagram: string; facebook: string } {
+  if (!empresaId) return { instagram: '', facebook: '' };
+  try {
+    return {
+      instagram: String(localStorage.getItem(`gn360_empresa_ig_${empresaId}`) || '').trim(),
+      facebook: String(localStorage.getItem(`gn360_empresa_fb_${empresaId}`) || '').trim()
+    };
+  } catch {
+    return { instagram: '', facebook: '' };
+  }
+}
+
+function getMasterRodapeInfo(): {
+  site: string;
+  instagram: string;
+  facebook: string;
+  telegram: string;
+  whatsapp: string;
+} {
   try {
     const raw = localStorage.getItem('saas_master_cfg_v1');
-    if (!raw) return '';
-    const parsed = JSON.parse(raw) as { site_empresa_master?: string };
-    return String(parsed.site_empresa_master || '').trim();
+    if (!raw) return { site: '', instagram: '', facebook: '', telegram: '', whatsapp: '' };
+    const parsed = JSON.parse(raw) as {
+      site_empresa_master?: string;
+      instagram_master?: string;
+      facebook_master?: string;
+      telegram_master?: string;
+      whatsapp_master?: string;
+    };
+    return {
+      site: String(parsed.site_empresa_master || '').trim(),
+      instagram: String(parsed.instagram_master || '').trim(),
+      facebook: String(parsed.facebook_master || '').trim(),
+      telegram: String(parsed.telegram_master || '').trim(),
+      whatsapp: String(parsed.whatsapp_master || '').trim()
+    };
   } catch {
-    return '';
+    return { site: '', instagram: '', facebook: '', telegram: '', whatsapp: '' };
   }
 }
 
@@ -586,15 +616,37 @@ function buildCabecalhoEmpresa(empresaInput: EmpresaCabecalho): { linhasTxt: str
   return { linhasTxt, html, nomeTitulo: nome };
 }
 
-function buildRodapeMaster(): { linhasTxt: string[]; html: string } {
-  const site = getSiteMasterRodape();
-  const linhasTxt = ['MK Gestao de Negocios 360', ...(site ? [site] : [])];
+function buildRodapeMaster(empresaId?: string): { linhasTxt: string[]; html: string } {
+  const empRedes = getRedesEmpresaRodape(empresaId);
+  const master = getMasterRodapeInfo();
+
+  const empLinhas = [
+    empRedes.instagram ? `Instagram: ${empRedes.instagram}` : '',
+    empRedes.facebook ? `Facebook: ${empRedes.facebook}` : ''
+  ].filter(Boolean);
+
+  const masterLinhas = [
+    'Sistema desenvolvido por MeninoKaro Tecnologia',
+    master.site,
+    master.instagram ? `Instagram: ${master.instagram}` : '',
+    master.facebook ? `Facebook: ${master.facebook}` : '',
+    master.telegram ? `Telegram: ${master.telegram}` : '',
+    master.whatsapp ? `WhatsApp: ${master.whatsapp}` : ''
+  ].filter(Boolean);
+
+  const linhasTxt = [...empLinhas, ...masterLinhas];
   const html = [
-    `<div class="center">MK Gestão de Negócios 360°</div>`,
-    site ? `<div class="center">${escHtml(site)}</div>` : ''
+    ...empLinhas.map((l) => `<div class="center">${escHtml(l)}</div>`),
+    `<div class="center" style="margin-top:4px">Sistema desenvolvido por MeninoKaro Tecnologia</div>`,
+    master.site ? `<div class="center">${escHtml(master.site)}</div>` : '',
+    master.instagram ? `<div class="center">Instagram: ${escHtml(master.instagram)}</div>` : '',
+    master.facebook ? `<div class="center">Facebook: ${escHtml(master.facebook)}</div>` : '',
+    master.telegram ? `<div class="center">Telegram: ${escHtml(master.telegram)}</div>` : '',
+    master.whatsapp ? `<div class="center">WhatsApp: ${escHtml(master.whatsapp)}</div>` : ''
   ]
     .filter(Boolean)
     .join('\n    ');
+
   return { linhasTxt, html };
 }
 
@@ -604,7 +656,8 @@ export async function testarImpressaoTermica(
 ): Promise<{ ok: boolean; msg: string }> {
   const sep = largura === '58mm' ? '--------------------------------' : '------------------------------------------';
   const cab = buildCabecalhoEmpresa(empresaInput);
-  const rod = buildRodapeMaster();
+  const empId = typeof empresaInput === 'string' ? '' : empresaInput.id;
+  const rod = buildRodapeMaster(empId);
   const texto = [
     ...cab.linhasTxt,
     sep,
@@ -648,7 +701,7 @@ export function imprimirCupomTermicoDelivery(
   const btStatus = getStatusImpressoraBluetooth();
   const linhaSep = lar === '58mm' ? '--------------------------------' : '------------------------------------------';
   const cab = buildCabecalhoEmpresa(empresa);
-  const rod = buildRodapeMaster();
+  const rod = buildRodapeMaster(empresa.id);
   const linhasItens = (pedido.itens || [])
     .map((it) => `${it.quantidade}x ${it.produto_nome} - ${formatarMoeda(it.subtotal || it.quantidade * it.preco_unitario)}`)
     .join('\n');
@@ -741,7 +794,7 @@ export function imprimirCupomTermicoComanda(
   const btStatus = getStatusImpressoraBluetooth();
   const linhaSep = lar === '58mm' ? '--------------------------------' : '------------------------------------------';
   const cab = buildCabecalhoEmpresa(empresa);
-  const rod = buildRodapeMaster();
+  const rod = buildRodapeMaster(empresa.id);
 
   const txt = [
     ...cab.linhasTxt,
@@ -815,7 +868,7 @@ export function imprimirRelatorioTermico(
 ): void {
   const lar = largura || getLarguraTermicaEmpresa(empresa.id);
   const cab = buildCabecalhoEmpresa(empresa);
-  const rod = buildRodapeMaster();
+  const rod = buildRodapeMaster(empresa.id);
   const resumoHtml = (relatorio.resumo || [])
     .map(
       (r) =>

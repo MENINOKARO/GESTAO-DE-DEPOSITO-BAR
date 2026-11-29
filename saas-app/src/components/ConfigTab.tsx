@@ -81,6 +81,8 @@ export function ConfigTab({
     () => emp.endereco || localStorage.getItem(`gn360_empresa_endereco_${emp.id}`) || ''
   );
   const [cidade, setCidade] = useState(emp.cidade || '');
+  const [instagramEmp, setInstagramEmp] = useState(() => localStorage.getItem(`gn360_empresa_ig_${emp.id}`) || '');
+  const [facebookEmp, setFacebookEmp] = useState(() => localStorage.getItem(`gn360_empresa_fb_${emp.id}`) || '');
   const [chavePix, setChavePix] = useState(emp.chave_pix || '');
   const [telegramToken, setTelegramToken] = useState(emp.telegram_bot_token || '');
   const [telegramChatId, setTelegramChatId] = useState(emp.telegram_chat_id || '');
@@ -275,6 +277,8 @@ export function ConfigTab({
     try {
       try {
         localStorage.setItem(`gn360_empresa_endereco_${emp.id}`, endereco.trim());
+        localStorage.setItem(`gn360_empresa_ig_${emp.id}`, instagramEmp.trim());
+        localStorage.setItem(`gn360_empresa_fb_${emp.id}`, facebookEmp.trim());
       } catch {
         // ignore
       }
@@ -319,7 +323,7 @@ export function ConfigTab({
     }
     setBusy(true);
     try {
-      const ok = await dispararSyncPlanilhaImediata(urlAlvo, emp.id, 'SYNC_BIDIRECTIONAL');
+      const ok = await dispararSyncPlanilhaImediata(urlAlvo, emp.id, 'SYNC_BIDIRECTIONAL', sessao.token);
       if (ok) {
         await new Promise((r) => setTimeout(r, 1800));
         await onAtualizarDados();
@@ -412,6 +416,7 @@ export function ConfigTab({
           <PagamentoAssinaturaCard
             sessao={sessao}
             planoAtual={emp.plano || 'PRO'}
+            movimentacaoMes={snapshot.kpis?.faturamentoMes || 0}
             configMaster={configMasterPublica}
             onNotify={onNotify}
             onAtualizado={onAtualizarDados}
@@ -450,6 +455,26 @@ export function ConfigTab({
               onChange={(e) => setEndereco(e.target.value)}
             />
           </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div>
+              <label className="field-label">Instagram da Empresa (Rodapé)</label>
+              <input
+                className="field-input"
+                placeholder="Ex.: @sualoja"
+                value={instagramEmp}
+                onChange={(e) => setInstagramEmp(e.target.value)}
+              />
+            </div>
+            <div>
+              <label className="field-label">Facebook da Empresa (Rodapé)</label>
+              <input
+                className="field-input"
+                placeholder="Ex.: fb.com/sualoja"
+                value={facebookEmp}
+                onChange={(e) => setFacebookEmp(e.target.value)}
+              />
+            </div>
+          </div>
           <div>
             <label className="field-label">Chave PIX</label>
             <input className="field-input" value={chavePix} onChange={(e) => setChavePix(e.target.value)} />
@@ -481,6 +506,9 @@ export function ConfigTab({
               gap: 8
             }}
           >
+            <div style={{ fontSize: 11.5, color: '#bae6fd', lineHeight: 1.4 }}>
+              <strong>Passo a passo:</strong> 1) Crie o bot no <code>@BotFather</code> e cole o Token acima → 2) Clique em <strong>QR Code p/ Conectar</strong> e aperte <em>Começar</em> no Telegram → 3) Clique em <strong>Detectar ID Automaticamente</strong>.
+            </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <a
                 href="https://t.me/BotFather"

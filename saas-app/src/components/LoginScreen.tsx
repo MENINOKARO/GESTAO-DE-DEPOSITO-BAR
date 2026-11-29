@@ -43,6 +43,7 @@ export function LoginScreen({
   const [emailDono, setEmailDono] = useState('');
   const [telefoneDono, setTelefoneDono] = useState('');
   const [senhaDono, setSenhaDono] = useState('');
+  const [codigoIndicacao, setCodigoIndicacao] = useState('');
 
   // Recuperar Senha via Telegram
   const [recIdent, setRecIdent] = useState('');
@@ -83,7 +84,8 @@ export function LoginScreen({
         usernameDono: usuarioDono,
         emailDono,
         senhaDono,
-        telefone: telefoneDono
+        telefone: telefoneDono,
+        codigoIndicacao: codigoIndicacao.trim() || undefined
       });
       if (res.ok && res.sessao) {
         onLoginSucesso(res.sessao);
@@ -338,6 +340,15 @@ export function LoginScreen({
             <div className="login-input-group">
               <label>Senha (mínimo 4 caracteres) *</label>
               <input type="password" className="login-input" placeholder="Senha" minLength={4} value={senhaDono} onChange={(e) => setSenhaDono(e.target.value)} required />
+            </div>
+            <div className="login-input-group">
+              <label>Código de Indicação (opcional)</label>
+              <input
+                className="login-input"
+                placeholder="Ex.: MK-A1B2C3"
+                value={codigoIndicacao}
+                onChange={(e) => setCodigoIndicacao(e.target.value.toUpperCase())}
+              />
             </div>
             <button type="submit" className="btn-login-submit" disabled={carregando}>
               {carregando ? 'Criando empresa...' : 'Criar Empresa e Acessar'}

@@ -133,3 +133,10 @@ export function formatarTextoInicialMaiuscula(valor: string): string {
     })
     .join(' ');
 }
+
+export function formatarPadraoEscrita(valor: string): string {
+  const limpo = String(valor || '').replace(/\s+/g, ' ').trim();
+  if (!limpo) return '';
+  if (/^(https?:\/\/|www\.|@)/i.test(limpo) || limpo.includes('@')) return limpo;
+  return formatarTextoInicialMaiuscula(limpo);
+}

@@ -33,6 +33,9 @@ import {
   criarUsuarioEquipe,
   derrubarSessoesUsuarioAdmin,
   editarUsuarioEquipe,
+  gerarCodigoIndicacaoEmpresa,
+  obterCreditosIndicacaoMapa,
+  obterModoCobrancaEmpresa,
   excluirEmpresaAdmin,
   obterDadosMasterSaasAdmin,
   registrarFaturaSaasAdmin,
@@ -102,7 +105,7 @@ export function AdminMasterTab({
   const [novaEmpCnpj, setNovaEmpCnpj] = useState('');
   const [novaEmpTel, setNovaEmpTel] = useState('');
   const [novaEmpCidade, setNovaEmpCidade] = useState('');
-  const [novaEmpPlano, setNovaEmpPlano] = useState<PlanoSaas>('PRO');
+  const [novaEmpPlano, setNovaEmpPlano] = useState<'MOVIMENTACAO' | PlanoSaas>('MOVIMENTACAO');
   const [novaEmpStatus, setNovaEmpStatus] = useState<StatusAssinatura>('ATIVO');
   const [novaEmpValidoAte, setNovaEmpValidoAte] = useState('');
   const [novaEmpUser, setNovaEmpUser] = useState('');
@@ -138,7 +141,7 @@ export function AdminMasterTab({
   const [comprovanteAnexoModal, setComprovanteAnexoModal] = useState<ComprovantePagamentoSaas | null>(null);
 
   const [fatEmpId, setFatEmpId] = useState('');
-  const [fatValor, setFatValor] = useState('169');
+  const [fatValor, setFatValor] = useState('120');
   const [fatForma, setFatForma] = useState('PIX');
   const [fatRef, setFatRef] = useState(new Date().toISOString().slice(0, 7));
   const [fatRenovar30, setFatRenovar30] = useState(true);
@@ -167,14 +170,32 @@ export function AdminMasterTab({
   const [infraSupaUrl, setInfraSupaUrl] = useState(() => getSupabaseConfig().url);
   const [infraSupaKey, setInfraSupaKey] = useState(() => getSupabaseConfig().anonKey);
   const [infraGoogleId, setInfraGoogleId] = useState(() => getGoogleClientId());
+  const [creditosIndicacao, setCreditosIndicacao] = useState<Record<string, number>>({});
 
   const carregar = useCallback(async () => {
     setLoading(true);
     try {
-      const snap = await obterDadosMasterSaasAdmin(sessao);
+      const [snap, credMapa] = await Promise.all([
+        obterDadosMasterSaasAdmin(sessao),
+        obterCreditosIndicacaoMapa()
+      ]);
       setDados(snap);
       setCfgMaster(snap.configMaster);
-      if (!fatEmpId && snap.empresas.length > 0) setFatEmpId(snap.empresas[0].id);
+      setCreditosIndicacao(credMapa);
+      if (!fatEmpId && snap.empresas.length > 0) {
+        const primeira = snap.empresas[0];
+        setFatEmpId(primeira.id);
+        const modo = obterModoCobrancaEmpresa(primeira.id, snap.configMaster);
+        const val =
+          modo === 'POR_MOVIMENTACAO'
+            ? Number(snap.configMaster.faixa1_valor ?? 120)
+            : primeira.plano === 'ENTERPRISE'
+            ? snap.configMaster.valor_enterprise
+            : primeira.plano === 'PRO'
+            ? snap.configMaster.valor_pro
+            : snap.configMaster.valor_start;
+        setFatValor(String(val));
+      }
       if (!novoUsrEmpId && snap.empresas.length > 0) setNovoUsrEmpId(snap.empresas[0].id);
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao carregar Master SaaS.', 'error');
@@ -201,7 +222,15 @@ export function AdminMasterTab({
       const st = String(e.status_assinatura || 'TRIAL').toUpperCase();
       if (st === 'ATIVO') {
         ativas += 1;
-        mrr += e.plano === 'ENTERPRISE' ? cfg.valor_enterprise : e.plano === 'PRO' ? cfg.valor_pro : cfg.valor_start;
+        const modo = obterModoCobrancaEmpresa(e.id, cfg);
+        mrr +=
+          modo === 'POR_MOVIMENTACAO'
+            ? Number(cfg.faixa1_valor ?? 120)
+            : e.plano === 'ENTERPRISE'
+            ? cfg.valor_enterprise
+            : e.plano === 'PRO'
+            ? cfg.valor_pro
+            : cfg.valor_start;
       } else if (st === 'TRIAL') {
         trial += 1;
       } else if (st === 'BLOQUEADO' || st === 'INADIMPLENTE') {
@@ -461,19 +490,28 @@ export function AdminMasterTab({
     e.preventDefault();
     setBusy(true);
     try {
+      const planoParaBanco: PlanoSaas = novaEmpPlano === 'MOVIMENTACAO' ? 'PRO' : novaEmpPlano;
       const res = await criarEmpresaPeloAdmin(sessao, {
         nomeEmpresa: novaEmpNome,
         donoNome: novaEmpDono,
         cnpj: novaEmpCnpj,
         telefone: novaEmpTel,
         cidade: novaEmpCidade,
-        plano: novaEmpPlano,
+        plano: planoParaBanco,
         statusAssinatura: novaEmpStatus,
         validoAte: novaEmpValidoAte || undefined,
         usernameDono: novaEmpUser,
         emailDono: novaEmpEmail,
         senhaDono: novaEmpSenha
       });
+      if (res.ok && res.empresa?.id) {
+        const mapa = { ...(cfgMaster.modalidades_por_empresa || {}) };
+        mapa[res.empresa.id] =
+          novaEmpPlano === 'MOVIMENTACAO' ? 'POR_MOVIMENTACAO' : 'FIXO_POR_PLANO';
+        const novoCfg: ConfigMasterSaas = { ...cfgMaster, modalidades_por_empresa: mapa };
+        const resCfg = await salvarConfigMasterSaasAdmin(sessao, novoCfg);
+        if (resCfg.ok) setCfgMaster(novoCfg);
+      }
       onNotify(res.msg, res.ok ? 'success' : 'error');
       if (res.ok) {
         setModalNovaEmp(false);
@@ -723,6 +761,87 @@ export function AdminMasterTab({
       {/* SUB-ABA 1: LICENÇAS & EMPRESAS */}
       {subAba === 'licencas' && (
         <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div
+            style={{
+              padding: '10px 14px',
+              borderRadius: 10,
+              background: 'rgba(16, 185, 129, 0.08)',
+              border: '1px solid rgba(16, 185, 129, 0.3)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 10,
+              fontSize: 12.5
+            }}
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div style={{ fontWeight: 700, color: '#34d399' }}>
+                💳 Modalidade de Assinatura Ativa:{' '}
+                {(cfgMaster.modo_cobranca || 'POR_MOVIMENTACAO') === 'POR_MOVIMENTACAO'
+                  ? 'Por Movimentação Mensal (Sistema Completo)'
+                  : 'Fixo por Plano (Start / Pro / Enterprise)'}
+              </div>
+              {(cfgMaster.modo_cobranca || 'POR_MOVIMENTACAO') === 'POR_MOVIMENTACAO' ? (
+                <div style={{ color: '#cbd5e1', fontSize: 12 }}>
+                  Faixa 1 (até {formatarMoeda(cfgMaster.faixa1_limite ?? 15000)}):{' '}
+                  <strong>{formatarMoeda(cfgMaster.faixa1_valor ?? 120)}</strong> • Faixa 2 (até{' '}
+                  {formatarMoeda(cfgMaster.faixa2_limite ?? 40000)}):{' '}
+                  <strong>{formatarMoeda(cfgMaster.faixa2_valor ?? 200)}</strong> • Faixa 3 (acima):{' '}
+                  <strong>{formatarMoeda(cfgMaster.faixa3_valor ?? 300)}</strong> •{' '}
+                  <span style={{ color: '#d8b4fe' }}>🎁 Indique e Ganhe (+1 mês grátis acumulativo)</span>
+                </div>
+              ) : (
+                <div style={{ color: '#cbd5e1', fontSize: 12 }}>
+                  Start: <strong>{formatarMoeda(cfgMaster.valor_start)}</strong> • Pro:{' '}
+                  <strong>{formatarMoeda(cfgMaster.valor_pro)}</strong> • Enterprise:{' '}
+                  <strong>{formatarMoeda(cfgMaster.valor_enterprise)}</strong>
+                </div>
+              )}
+            </div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-xs btn-success"
+                disabled={busy || !(dados?.empresas || []).length}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    const mapa = { ...(cfgMaster.modalidades_por_empresa || {}) };
+                    for (const e of dados?.empresas || []) {
+                      mapa[e.id] = 'POR_MOVIMENTACAO';
+                    }
+                    const novoCfg: ConfigMasterSaas = {
+                      ...cfgMaster,
+                      modo_cobranca: 'POR_MOVIMENTACAO',
+                      modalidades_por_empresa: mapa
+                    };
+                    const res = await salvarConfigMasterSaasAdmin(sessao, novoCfg);
+                    if (res.ok) setCfgMaster(novoCfg);
+                    onNotify(
+                      res.ok
+                        ? 'Todas as empresas foram migradas para Por Movimentação Mensal!'
+                        : res.msg,
+                      res.ok ? 'success' : 'error'
+                    );
+                    if (res.ok) await carregar();
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                Aplicar Movimentação em Todas
+              </button>
+              <button
+                type="button"
+                className="btn btn-xs btn-primary"
+                onClick={() => setSubAba('perfil')}
+              >
+                Editar Modalidade / Valores
+              </button>
+            </div>
+          </div>
+
           {empresasVencendo.length > 0 && (
             <div
               style={{
@@ -748,7 +867,11 @@ export function AdminMasterTab({
                       alignItems: 'center',
                       flexWrap: 'wrap',
                       gap: 8,
-                      fontSize: 12
+                      fontSize: 12,
+                      padding: '6px 8px',
+                      borderRadius: 8,
+                      background: 'rgba(15, 23, 42, 0.45)',
+                      border: '1px solid rgba(245, 158, 11, 0.22)'
                     }}
                   >
                     <span>
@@ -855,7 +978,13 @@ export function AdminMasterTab({
                       <td>
                         <div style={{ fontWeight: 700 }}>{emp.nome}</div>
                         <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                          {emp.tipo} • <code>{emp.id}</code>
+                          {emp.tipo} • <code>{emp.id}</code> • Cód: <code>{gerarCodigoIndicacaoEmpresa(emp.id)}</code>
+                          {(creditosIndicacao[emp.id] || 0) > 0 && (
+                            <span style={{ color: '#c084fc', fontWeight: 700 }}>
+                              {' '}
+                              • 🎁 {creditosIndicacao[emp.id]} mês grátis
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td style={{ fontSize: 12 }}>
@@ -865,25 +994,63 @@ export function AdminMasterTab({
                       <td>
                         <select
                           className="field-select"
-                          style={{ padding: '4px 8px', fontSize: 12, minWidth: 112 }}
-                          value={emp.plano || 'PRO'}
+                          style={{ padding: '4px 8px', fontSize: 12, minWidth: 155 }}
+                          value={
+                            obterModoCobrancaEmpresa(emp.id, cfgMaster) === 'POR_MOVIMENTACAO'
+                              ? 'MOVIMENTACAO'
+                              : emp.plano || 'PRO'
+                          }
                           disabled={busy}
                           onChange={async (e) => {
-                            const novoPlano = e.target.value as PlanoSaas;
+                            const escolha = e.target.value;
                             setBusy(true);
                             try {
-                              const res = await atualizarLicencaEmpresaAdmin(sessao, emp.id, {
-                                plano: novoPlano,
-                                status_assinatura: emp.status_assinatura,
-                                valido_ate: emp.valido_ate
-                              });
-                              onNotify(res.msg, res.ok ? 'success' : 'error');
-                              if (res.ok) await carregar();
+                              const mapa = { ...(cfgMaster.modalidades_por_empresa || {}) };
+                              if (escolha === 'MOVIMENTACAO') {
+                                mapa[emp.id] = 'POR_MOVIMENTACAO';
+                                const novoCfg: ConfigMasterSaas = {
+                                  ...cfgMaster,
+                                  modalidades_por_empresa: mapa
+                                };
+                                const resCfg = await salvarConfigMasterSaasAdmin(sessao, novoCfg);
+                                if (resCfg.ok) setCfgMaster(novoCfg);
+                                if (emp.plano !== 'PRO') {
+                                  await atualizarLicencaEmpresaAdmin(sessao, emp.id, {
+                                    plano: 'PRO',
+                                    status_assinatura: emp.status_assinatura,
+                                    valido_ate: emp.valido_ate
+                                  });
+                                }
+                                onNotify(
+                                  resCfg.ok
+                                    ? `${emp.nome} definida como Por Movimentação Mensal (Sistema Completo)!`
+                                    : resCfg.msg,
+                                  resCfg.ok ? 'success' : 'error'
+                                );
+                                if (resCfg.ok) await carregar();
+                              } else {
+                                const novoPlano = escolha as PlanoSaas;
+                                mapa[emp.id] = 'FIXO_POR_PLANO';
+                                const novoCfg: ConfigMasterSaas = {
+                                  ...cfgMaster,
+                                  modalidades_por_empresa: mapa
+                                };
+                                const resCfg = await salvarConfigMasterSaasAdmin(sessao, novoCfg);
+                                if (resCfg.ok) setCfgMaster(novoCfg);
+                                const res = await atualizarLicencaEmpresaAdmin(sessao, emp.id, {
+                                  plano: novoPlano,
+                                  status_assinatura: emp.status_assinatura,
+                                  valido_ate: emp.valido_ate
+                                });
+                                onNotify(res.msg, res.ok ? 'success' : 'error');
+                                if (res.ok) await carregar();
+                              }
                             } finally {
                               setBusy(false);
                             }
                           }}
                         >
+                          <option value="MOVIMENTACAO">POR MOVIMENTAÇÃO</option>
                           <option value="START">START</option>
                           <option value="PRO">PRO</option>
                           <option value="ENTERPRISE">ENTERPRISE</option>
@@ -1288,7 +1455,27 @@ export function AdminMasterTab({
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 110px', gap: 8 }}>
                 <div>
                   <label className="field-label">Empresa</label>
-                  <select className="field-select" value={fatEmpId} onChange={(e) => setFatEmpId(e.target.value)}>
+                  <select
+                    className="field-select"
+                    value={fatEmpId}
+                    onChange={(e) => {
+                      const idSel = e.target.value;
+                      setFatEmpId(idSel);
+                      const empSel = (dados?.empresas || []).find((x) => x.id === idSel);
+                      if (empSel) {
+                        const modo = obterModoCobrancaEmpresa(empSel.id, cfgMaster);
+                        const val =
+                          modo === 'POR_MOVIMENTACAO'
+                            ? Number(cfgMaster.faixa1_valor ?? 120)
+                            : empSel.plano === 'ENTERPRISE'
+                            ? cfgMaster.valor_enterprise
+                            : empSel.plano === 'PRO'
+                            ? cfgMaster.valor_pro
+                            : cfgMaster.valor_start;
+                        setFatValor(String(val));
+                      }
+                    }}
+                  >
                     {(dados?.empresas || []).map((e) => (
                       <option key={e.id} value={e.id}>{e.nome}</option>
                     ))}
@@ -1384,6 +1571,88 @@ export function AdminMasterTab({
               <ShieldAlert size={17} color="#fbbf24" /> Parâmetros Comerciais, Alertas &amp; Versão
             </h3>
             <form style={{ display: 'flex', flexDirection: 'column', gap: 10 }} onSubmit={handleSalvarConfigMaster}>
+              <div>
+                <label className="field-label">Modo de Cobrança SaaS</label>
+                <select
+                  className="field-select"
+                  value={cfgMaster.modo_cobranca || 'POR_MOVIMENTACAO'}
+                  onChange={(e) =>
+                    setCfgMaster({
+                      ...cfgMaster,
+                      modo_cobranca: e.target.value as 'POR_MOVIMENTACAO' | 'FIXO_POR_PLANO'
+                    })
+                  }
+                >
+                  <option value="POR_MOVIMENTACAO">Por Movimentação Mensal (Sistema Completo)</option>
+                  <option value="FIXO_POR_PLANO">Fixo por Plano (Start / Pro / Enterprise)</option>
+                </select>
+              </div>
+
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 10,
+                  background: 'rgba(16, 185, 129, 0.08)',
+                  border: '1px solid rgba(16, 185, 129, 0.28)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8
+                }}
+              >
+                <div style={{ fontSize: 12, fontWeight: 700, color: '#34d399' }}>
+                  Faixas por Movimentação Mensal (Editáveis)
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <div>
+                    <label className="field-label">Faixa 1 — Até (R$)</label>
+                    <input
+                      type="number"
+                      className="field-input"
+                      value={cfgMaster.faixa1_limite ?? 15000}
+                      onChange={(e) => setCfgMaster({ ...cfgMaster, faixa1_limite: Number(e.target.value) || 0 })}
+                    />
+                  </div>
+                  <div>
+                    <label className="field-label">Faixa 1 — Mensalidade (R$)</label>
+                    <input
+                      type="number"
+                      className="field-input"
+                      value={cfgMaster.faixa1_valor ?? 120}
+                      onChange={(e) => setCfgMaster({ ...cfgMaster, faixa1_valor: Number(e.target.value) || 0 })}
+                    />
+                  </div>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <div>
+                    <label className="field-label">Faixa 2 — Até (R$)</label>
+                    <input
+                      type="number"
+                      className="field-input"
+                      value={cfgMaster.faixa2_limite ?? 40000}
+                      onChange={(e) => setCfgMaster({ ...cfgMaster, faixa2_limite: Number(e.target.value) || 0 })}
+                    />
+                  </div>
+                  <div>
+                    <label className="field-label">Faixa 2 — Mensalidade (R$)</label>
+                    <input
+                      type="number"
+                      className="field-input"
+                      value={cfgMaster.faixa2_valor ?? 200}
+                      onChange={(e) => setCfgMaster({ ...cfgMaster, faixa2_valor: Number(e.target.value) || 0 })}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="field-label">Faixa 3 (Acima da Faixa 2) — Mensalidade (R$)</label>
+                  <input
+                    type="number"
+                    className="field-input"
+                    value={cfgMaster.faixa3_valor ?? 300}
+                    onChange={(e) => setCfgMaster({ ...cfgMaster, faixa3_valor: Number(e.target.value) || 0 })}
+                  />
+                </div>
+              </div>
+
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
                 <div>
                   <label className="field-label">Start (R$)</label>
@@ -1416,6 +1685,44 @@ export function AdminMasterTab({
                   value={cfgMaster.site_empresa_master || ''}
                   onChange={(e) => setCfgMaster({ ...cfgMaster, site_empresa_master: e.target.value })}
                 />
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <div>
+                  <label className="field-label">Instagram Master (Rodapé)</label>
+                  <input
+                    className="field-input"
+                    placeholder="Ex.: @meninokaro"
+                    value={cfgMaster.instagram_master || ''}
+                    onChange={(e) => setCfgMaster({ ...cfgMaster, instagram_master: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="field-label">Facebook Master (Rodapé)</label>
+                  <input
+                    className="field-input"
+                    placeholder="Ex.: fb.com/meninokaro"
+                    value={cfgMaster.facebook_master || ''}
+                    onChange={(e) => setCfgMaster({ ...cfgMaster, facebook_master: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="field-label">Telegram Master (Rodapé)</label>
+                  <input
+                    className="field-input"
+                    placeholder="Ex.: @meninokarotech"
+                    value={cfgMaster.telegram_master || ''}
+                    onChange={(e) => setCfgMaster({ ...cfgMaster, telegram_master: e.target.value })}
+                  />
+                </div>
+                <div>
+                  <label className="field-label">WhatsApp Master (Rodapé)</label>
+                  <input
+                    className="field-input"
+                    placeholder="Ex.: (71) 99999-9999"
+                    value={cfgMaster.whatsapp_master || ''}
+                    onChange={(e) => setCfgMaster({ ...cfgMaster, whatsapp_master: e.target.value })}
+                  />
+                </div>
               </div>
               <div>
                 <label className="field-label">Link Checkout Online (PIX / Cartão / Boleto — Opcional)</label>
@@ -1698,8 +2005,9 @@ export function AdminMasterTab({
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
                 <div>
-                  <label className="field-label">Plano</label>
-                  <select className="field-select" value={novaEmpPlano} onChange={(e) => setNovaEmpPlano(e.target.value as PlanoSaas)}>
+                  <label className="field-label">Modalidade / Plano</label>
+                  <select className="field-select" value={novaEmpPlano} onChange={(e) => setNovaEmpPlano(e.target.value as 'MOVIMENTACAO' | PlanoSaas)}>
+                    <option value="MOVIMENTACAO">POR MOVIMENTAÇÃO</option>
                     <option value="START">START</option>
                     <option value="PRO">PRO</option>
                     <option value="ENTERPRISE">ENTERPRISE</option>

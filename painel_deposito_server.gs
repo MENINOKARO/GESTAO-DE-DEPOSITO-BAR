@@ -234,7 +234,7 @@ function obterDadosPainel360(unidadeId) {
 
     const shProdutos = ss.getSheetByName('PRODUTOS');
     if (shProdutos && shProdutos.getLastRow() > 1) {
-      const dProd = shProdutos.getRange(2, 1, shProdutos.getLastRow() - 1, Math.min(shProdutos.getLastColumn(), 12)).getValues();
+      const dProd = shProdutos.getRange(2, 1, shProdutos.getLastRow() - 1, Math.min(shProdutos.getLastColumn(), 13)).getValues();
       dProd.forEach((r, idx) => {
         const nomeProd = String(r[0] || '').trim();
         if (!nomeProd) return;
@@ -282,7 +282,8 @@ function obterDadosPainel360(unidadeId) {
           status: status,
           margem: margemPct,
           precoSugerido: precoSug,
-          statusMargem: statusMargem
+          statusMargem: statusMargem,
+          data_validade: r[12] ? String(r[12]).trim() : ''
         };
 
         produtos.push(prodItem);
@@ -1513,6 +1514,26 @@ function atualizarStatusDelivery360(pedido, novoStatus, entregador) {
     }
 
     shDel.getRange(rowIndex, 8).setValue(novoStatus);
+
+    // Notifica cliente via Telegram se o pedido tiver chatId vinculado
+    try {
+      const chatCliente = PropertiesService.getScriptProperties().getProperty('deliv_chat_' + pedido);
+      if (chatCliente && typeof enviarMensagemTelegram === 'function') {
+        if (novoStatus === 'EM_ROTA' || novoStatus === 'SAIU P/ ENTREGA' || novoStatus === 'A CAMINHO') {
+          const msgRota = `🛵 <b>Seu pedido #${pedido} saiu para entrega!</b>\n` +
+                          (entregador ? `👤 Entregador: <b>${entregador}</b>\n` : '') +
+                          `Em instantes chegará até você!`;
+          enviarMensagemTelegram(msgRota, null, chatCliente);
+        } else if (novoStatus === 'ENTREGUE' || novoStatus === 'FINALIZADO') {
+          const msgEnt = `✅ <b>Pedido #${pedido} entregue!</b>\n` +
+                         `Muito obrigado pela confiança e preferência! Estamos sempre à disposição.\n\n` +
+                         `⭐ <i>De 1 a 5, como foi seu atendimento hoje?</i>`;
+          enviarMensagemTelegram(msgEnt, null, chatCliente);
+        }
+      }
+    } catch (eNotif) {
+      console.warn('Aviso notificação cliente delivery:', eNotif.message);
+    }
 
     return {
       sucesso: true,

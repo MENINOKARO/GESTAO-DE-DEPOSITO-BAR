@@ -1,12 +1,20 @@
 import { type ChangeEvent, type FormEvent, useEffect, useState } from 'react';
-import { CheckCircle2, Clock, Copy, CreditCard, ExternalLink, FileUp, Receipt, XCircle } from 'lucide-react';
+import { CheckCircle2, Clock, Copy, CreditCard, ExternalLink, FileUp, Gift, Receipt, XCircle } from 'lucide-react';
 import type { ComprovantePagamentoSaas, ConfigMasterSaas, PlanoSaas, SessaoAtiva } from '../types/domain';
-import { enviarComprovantePagamentoEmpresa, listarComprovantesEmpresa } from '../services/dataRepository';
+import {
+  calcularFaixaMovimentacao,
+  enviarComprovantePagamentoEmpresa,
+  listarComprovantesEmpresa,
+  obterResumoIndicacoesEmpresa,
+  resgatarMensalidadeGratisIndicacao,
+  type ResumoIndicacoesEmpresa
+} from '../services/dataRepository';
 import { formatarDataBr, formatarMoeda } from '../utils/formatters';
 
 interface PagamentoAssinaturaCardProps {
   sessao: SessaoAtiva;
   planoAtual: PlanoSaas;
+  movimentacaoMes?: number;
   configMaster: ConfigMasterSaas | null;
   onNotify: (msg: string, tipo?: 'success' | 'error' | 'warning' | 'info') => void;
   onAtualizado?: () => Promise<void> | void;
@@ -22,32 +30,61 @@ function valorSugeridoPlano(plano: PlanoSaas, cfg: ConfigMasterSaas | null): num
 export function PagamentoAssinaturaCard({
   sessao,
   planoAtual,
+  movimentacaoMes = 0,
   configMaster,
   onNotify,
   onAtualizado
 }: PagamentoAssinaturaCardProps) {
+  const faixaInfo = calcularFaixaMovimentacao(movimentacaoMes, configMaster, sessao.empresa.id);
+  const valorCalculado =
+    faixaInfo.modo === 'POR_MOVIMENTACAO'
+      ? faixaInfo.valorMensal
+      : valorSugeridoPlano(planoAtual, configMaster);
+
   const formasDisponiveis =
     configMaster?.formas_pagamento_ativas && configMaster.formas_pagamento_ativas.length > 0
       ? configMaster.formas_pagamento_ativas
       : ['PIX', 'Cartão', 'Boleto', 'Transferência'];
 
   const [forma, setForma] = useState(formasDisponiveis[0] || 'PIX');
-  const [valor, setValor] = useState(String(valorSugeridoPlano(planoAtual, configMaster)));
   const [referencia, setReferencia] = useState(new Date().toISOString().slice(0, 7));
   const [observacao, setObservacao] = useState('');
   const [anexoNome, setAnexoNome] = useState('');
   const [anexoDataUrl, setAnexoDataUrl] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [comprovantes, setComprovantes] = useState<ComprovantePagamentoSaas[]>([]);
+  const [resgatandoBonus, setResgatandoBonus] = useState(false);
+  const [resumoIndicacoes, setResumoIndicacoes] = useState<ResumoIndicacoesEmpresa | null>(null);
+
+  useEffect(() => {
+    let ativo = true;
+    void obterResumoIndicacoesEmpresa(sessao).then((res) => {
+      if (ativo) setResumoIndicacoes(res);
+    });
+    return () => {
+      ativo = false;
+    };
+  }, [sessao.empresa.id]);
+
+  async function handleResgatarMensalidadeGratis() {
+    setResgatandoBonus(true);
+    try {
+      const res = await resgatarMensalidadeGratisIndicacao(sessao);
+      onNotify(res.msg, res.ok ? 'success' : 'error');
+      if (res.ok) {
+        const atualizado = await obterResumoIndicacoesEmpresa(sessao);
+        setResumoIndicacoes(atualizado);
+        if (onAtualizado) await onAtualizado();
+      }
+    } finally {
+      setResgatandoBonus(false);
+    }
+  }
 
   async function carregarComprovantes() {
     const lista = await listarComprovantesEmpresa(sessao);
     setComprovantes(lista);
   }
-
-  useEffect(() => {
-    setValor(String(valorSugeridoPlano(planoAtual, configMaster)));
-  }, [planoAtual, configMaster]);
 
   useEffect(() => {
     void carregarComprovantes();
@@ -75,7 +112,7 @@ export function PagamentoAssinaturaCard({
     try {
       const res = await enviarComprovantePagamentoEmpresa(sessao, {
         forma,
-        valor: Number(String(valor).replace(',', '.')) || 0,
+        valor: valorCalculado,
         referencia,
         observacao,
         anexo_nome: anexoNome,
@@ -110,7 +147,10 @@ export function PagamentoAssinaturaCard({
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
           <span style={{ fontWeight: 700, color: '#e2e8f0', display: 'flex', alignItems: 'center', gap: 6 }}>
-            <CreditCard size={14} color="#34d399" /> Formas de Pagamento ({planoAtual} — {formatarMoeda(valorSugeridoPlano(planoAtual, configMaster))})
+            <CreditCard size={14} color="#34d399" />{' '}
+            {faixaInfo.modo === 'POR_MOVIMENTACAO'
+              ? `${faixaInfo.faixaLabel} — ${formatarMoeda(valorCalculado)}`
+              : `Formas de Pagamento (${planoAtual} — ${formatarMoeda(valorCalculado)})`}
           </span>
           {configMaster?.link_checkout_pix && (
             <a
@@ -124,6 +164,55 @@ export function PagamentoAssinaturaCard({
             </a>
           )}
         </div>
+
+        {faixaInfo.modo === 'POR_MOVIMENTACAO' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12, color: '#cbd5e1' }}>
+            <div>
+              Movimentação do mês: <strong style={{ color: '#34d399' }}>{formatarMoeda(movimentacaoMes)}</strong>{' '}
+              • Regra atual: <span>{faixaInfo.limiteLabel}</span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
+              {[
+                {
+                  num: 1,
+                  titulo: `Até ${formatarMoeda(configMaster?.faixa1_limite ?? 15000)}`,
+                  val: configMaster?.faixa1_valor ?? 120
+                },
+                {
+                  num: 2,
+                  titulo: `Até ${formatarMoeda(configMaster?.faixa2_limite ?? 40000)}`,
+                  val: configMaster?.faixa2_valor ?? 200
+                },
+                {
+                  num: 3,
+                  titulo: `Acima de ${formatarMoeda(configMaster?.faixa2_limite ?? 40000)}`,
+                  val: configMaster?.faixa3_valor ?? 300
+                }
+              ].map((f) => {
+                const ativa = faixaInfo.faixaNumero === f.num;
+                return (
+                  <div
+                    key={f.num}
+                    style={{
+                      padding: '6px 8px',
+                      borderRadius: 8,
+                      border: ativa ? '1px solid #34d399' : '1px solid rgba(148, 163, 184, 0.25)',
+                      background: ativa ? 'rgba(16, 185, 129, 0.16)' : 'rgba(15, 23, 42, 0.4)',
+                      textAlign: 'center'
+                    }}
+                  >
+                    <div style={{ fontSize: 10.5, color: ativa ? '#6ee7b7' : '#94a3b8' }}>
+                      Faixa {f.num} ({f.titulo})
+                    </div>
+                    <div style={{ fontWeight: 700, color: ativa ? '#ffffff' : '#cbd5e1' }}>
+                      {formatarMoeda(f.val)}/mês
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {configMaster?.chave_pix_admin && (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
@@ -149,6 +238,65 @@ export function PagamentoAssinaturaCard({
           </div>
         )}
       </div>
+
+      {resumoIndicacoes && (
+        <div
+          style={{
+            padding: '10px 12px',
+            borderRadius: 10,
+            background: 'rgba(168, 85, 247, 0.08)',
+            border: '1px solid rgba(168, 85, 247, 0.3)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+            fontSize: 12.5
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <span style={{ fontWeight: 700, color: '#e9d5ff', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Gift size={14} color="#c084fc" /> Indique e Ganhe (Mensalidades Grátis Acumulativas)
+            </span>
+            <span className="badge badge-ok" style={{ fontSize: 11 }}>
+              {resumoIndicacoes.creditosDisponiveis} grátis disponíve{resumoIndicacoes.creditosDisponiveis === 1 ? 'l' : 'is'}
+            </span>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+            <span>
+              Seu código único: <code style={{ color: '#d8b4fe', fontWeight: 700 }}>{resumoIndicacoes.codigo}</code>
+            </span>
+            <button
+              type="button"
+              className="btn btn-xs"
+              onClick={() => {
+                void navigator.clipboard.writeText(resumoIndicacoes.codigo);
+                onNotify('Código de indicação copiado!', 'success');
+              }}
+            >
+              <Copy size={12} /> Copiar Código
+            </button>
+          </div>
+
+          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+            Indicados ativos: <strong>{resumoIndicacoes.indicadosAtivos}</strong> • Pendentes (trial):{' '}
+            <strong>{resumoIndicacoes.indicadosPendentes}</strong> • Já resgatados:{' '}
+            <strong>{resumoIndicacoes.creditosResgatados}</strong>. Cada amigo que pagar a 1ª mensalidade gera +1 mês grátis!
+          </div>
+
+          {resumoIndicacoes.creditosDisponiveis >= 1 && (
+            <div>
+              <button
+                type="button"
+                className="btn btn-sm btn-success"
+                onClick={handleResgatarMensalidadeGratis}
+                disabled={resgatandoBonus}
+              >
+                <Gift size={14} /> {resgatandoBonus ? 'Aplicando...' : 'Usar 1 Mensalidade Grátis (+30 dias)'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       <form
         onSubmit={handleEnviar}
@@ -179,7 +327,14 @@ export function PagamentoAssinaturaCard({
           </div>
           <div>
             <label className="field-label">Valor (R$)</label>
-            <input className="field-input" value={valor} onChange={(e) => setValor(e.target.value)} required />
+            <input
+              className="field-input"
+              value={valorCalculado.toFixed(2).replace('.', ',')}
+              readOnly
+              title="Valor definido automaticamente conforme sua modalidade/faixa contratada"
+              style={{ opacity: 0.9, cursor: 'not-allowed', fontWeight: 700 }}
+              required
+            />
           </div>
           <div>
             <label className="field-label">Referência</label>

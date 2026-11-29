@@ -14,7 +14,7 @@ interface CartItemBot {
 }
 
 interface BotSessionState {
-  etapa: 'ITENS' | 'NOME' | 'ENDERECO' | 'PAGAMENTO' | 'TROCO' | 'CONFIRMAR';
+  etapa: 'ITENS' | 'NOME' | 'CONFIRMAR_CADASTRO' | 'ENDERECO' | 'PAGAMENTO' | 'TROCO' | 'OBS' | 'CONFIRMAR';
   itens: CartItemBot[];
   cliente?: string;
   telefone?: string;
@@ -93,11 +93,24 @@ function extrairTextoEvolution(body: Record<string, unknown>): {
   };
 }
 
+function formatarTelegramHtml(texto: string): string {
+  return texto
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\*([^*]+)\*/g, '<b>$1</b>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>');
+}
+
 async function enviarRespostaTelegram(token: string, chatId: string, texto: string): Promise<void> {
   await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ chat_id: chatId, text: texto })
+    body: JSON.stringify({
+      chat_id: chatId,
+      text: formatarTelegramHtml(texto),
+      parse_mode: 'HTML'
+    })
   });
 }
 
@@ -158,7 +171,7 @@ Deno.serve(async (req) => {
 
     const admin = createClient(supabaseUrl, serviceRoleKey);
 
-    const [{ data: empresa }, { data: produtos }, { data: cfgRows }] = await Promise.all([
+    const [{ data: empresa }, { data: produtos }, { data: cfgRows }, { data: usuariosRows }] = await Promise.all([
       admin.from('empresas').select('*').eq('id', empresaId).maybeSingle(),
       admin.from('produtos').select('*').eq('empresa_id', empresaId).order('nome'),
       admin
@@ -167,9 +180,16 @@ Deno.serve(async (req) => {
         .in('chave', [
           `BOT_STATE_${empresaId}_${entrada.chatId}`,
           `EVO_CFG_${empresaId}`,
+          `PRODUTOS_VALIDADE_${empresaId.toUpperCase()}`,
+          `USUARIOS_CONTATOS_${empresaId.toUpperCase()}`,
           'SAAS_MASTER_CONFIG',
           'WEBAPP_URL'
-        ])
+        ]),
+      admin
+        .from('usuarios')
+        .select('id,username,nome,perfil,ativo,telegram_chat_id')
+        .eq('empresa_id', empresaId)
+        .eq('ativo', true)
     ]);
 
     if (!empresa || String(empresa.status_assinatura || '').toUpperCase() === 'BLOQUEADO') {
@@ -238,15 +258,53 @@ Deno.serve(async (req) => {
       );
     }
 
+    const validadesMap = (() => {
+      try {
+        const raw = cfgMap.get(`PRODUTOS_VALIDADE_${empresaId.toUpperCase()}`);
+        return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+      } catch {
+        return {};
+      }
+    })();
+
+    const contatosUsrMap = (() => {
+      try {
+        const raw = cfgMap.get(`USUARIOS_CONTATOS_${empresaId.toUpperCase()}`);
+        return raw ? (JSON.parse(raw) as Record<string, { telegram_chat_id?: string; whatsapp_id?: string }>) : {};
+      } catch {
+        return {};
+      }
+    })();
+
     const catalogo = ((produtos || []) as Array<{
       id: string;
       nome: string;
       preco_venda: number;
       estoque_atual: number;
-    }>).filter((p) => Number(p.preco_venda) > 0 && Number(p.estoque_atual) > 0);
+    }>)
+      .filter((p) => Number(p.preco_venda) > 0 && Number(p.estoque_atual) > 0)
+      .map((p) => ({ ...p, data_validade: validadesMap[p.id] || '' }));
 
     const texto = entrada.texto;
     const upper = texto.toUpperCase();
+
+    // Reconhecimento de Usuário do Sistema (por Telegram ID ou WhatsApp ID)
+    const numRemetente = entrada.telefone.replace(/\D/g, '');
+    const usuarioSistema = ((usuariosRows || []) as Array<{
+      id: string;
+      username: string;
+      nome: string;
+      perfil: string;
+      telegram_chat_id?: string;
+    }>).find((u) => {
+      const extra = contatosUsrMap[u.id] || {};
+      const tg = String(u.telegram_chat_id || extra.telegram_chat_id || '').trim();
+      const zap = String(extra.whatsapp_id || '').replace(/\D/g, '').trim();
+      if (canal === 'telegram') {
+        return (tg && tg === entrada.chatId) || (String(empresa.telegram_chat_id || '').trim() === entrada.chatId);
+      }
+      return Boolean(zap && numRemetente && (numRemetente.endsWith(zap) || zap.endsWith(numRemetente)));
+    });
 
     const salvarEstado = async (st: BotSessionState | null) => {
       if (!st) {
@@ -263,14 +321,55 @@ Deno.serve(async (req) => {
 
     const montarCardapio = () => {
       if (catalogo.length === 0) return 'Nenhum produto cadastrado no momento.';
+      const promosValidade = catalogo.filter((p) => {
+        if (!p.data_validade) return false;
+        const ms = new Date(`${p.data_validade}T12:00:00`).getTime();
+        if (Number.isNaN(ms)) return false;
+        return Math.ceil((ms - Date.now()) / 86400000) <= 15;
+      });
+      const promoSec =
+        promosValidade.length > 0
+          ? `🔥 *Promoções & Combos do Dia (Oferta Especial):*\n` +
+            promosValidade
+              .slice(0, 4)
+              .map((p) => {
+                const idxReal = catalogo.findIndex((c) => c.id === p.id) + 1;
+                return `➡️ *${idxReal}.* ${p.nome} — ${moeda(p.preco_venda)} *(Leve 2+ e aproveite!)*`;
+              })
+              .join('\n') +
+            `\n\n`
+          : '';
+
       const lista = catalogo
         .slice(0, 25)
-        .map((p, idx) => `${idx + 1}. ${p.nome} — ${moeda(p.preco_venda)}`)
+        .map((p, idx) => `➡️ *${idx + 1}.* ${p.nome} — ${moeda(p.preco_venda)}`)
         .join('\n');
       return (
-        `🛒 *Cardápio — ${empresa.nome}*\n\n${lista}\n\n` +
-        `Digite o *número* do produto (ex.: \`1\` ou \`1 x 2\` para 2 unidades).\n` +
-        `Quando terminar de escolher, digite *FINALIZAR* (ou *0* para cancelar).`
+        `${promoSec}🛒 *Cardápio — ${empresa.nome}*\n\n${lista}\n\n` +
+        `Digite o *número* ou *nome* do produto (ex.: \`1\`, \`1x2\` ou \`2 heineken\`).\n` +
+        `Comandos: *CARRINHO* | *REMOVER 1* | *LIMPAR* | *FINALIZAR* | *CANCELAR*`
+      );
+    };
+
+    const formatarItensComSetas = (itens: CartItemBot[]) =>
+      itens
+        .map((i, idx) => `➡️ *${idx + 1}.* ${i.quantidade}x ${i.produto_nome} — ${moeda(i.subtotal)}`)
+        .join('\n');
+
+    const montarResumoPedidoTexto = (st: BotSessionState, linhaPgto: string) => {
+      const total = st.itens.reduce((acc, i) => acc + i.subtotal, 0);
+      return (
+        `📋 *Resumo do Pedido*\n\n` +
+        `👤 *Cliente:* ${st.cliente || entrada.nome}\n` +
+        `📞 *Telefone:* ${st.telefone || 'Não informado'}\n` +
+        `📍 *Endereço:* ${st.endereco || '-'}\n` +
+        `💳 *Pagamento:* ${linhaPgto}\n\n` +
+        `🛍️ *Itens:*\n${formatarItensComSetas(st.itens)}\n\n` +
+        `💰 *Total: ${moeda(total)}*\n\n` +
+        `Digite:\n` +
+        `➡️ *1* para *CONFIRMAR*\n` +
+        `➡️ *2* para *ALTERAR* itens/dados\n` +
+        `➡️ *3* para *CANCELAR*`
       );
     };
 
@@ -280,7 +379,41 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 
-    if (!state || texto === '/start' || upper === 'OI' || upper === 'OLÁ' || upper === 'OLA' || upper === 'MENU' || upper === 'CARDAPIO' || upper === 'CARDÁPIO') {
+    // Menu Operacional do Sistema quando o remetente é Usuário cadastrado (não abre cardápio automático)
+    const ehComandoCardapio = texto === '/cardapio' || upper === 'CARDAPIO' || upper === 'CARDÁPIO';
+    if (usuarioSistema && !state && !ehComandoCardapio) {
+      const [
+        { data: cmdsAbertas },
+        { data: delivPend }
+      ] = await Promise.all([
+        admin.from('comandas').select('id').eq('empresa_id', empresaId).eq('status', 'ABERTA'),
+        admin.from('delivery').select('id').eq('empresa_id', empresaId).in('status', ['PENDENTE', 'PREPARANDO', 'EM_ROTA'])
+      ]);
+      const criticos = catalogo.filter((p) => Number(p.estoque_atual) <= 5).length;
+      const proxVal = catalogo.filter((p) => {
+        if (!p.data_validade) return false;
+        const ms = new Date(`${p.data_validade}T12:00:00`).getTime();
+        return !Number.isNaN(ms) && Math.ceil((ms - Date.now()) / 86400000) <= 15;
+      }).length;
+      await responder(
+        `👑 *Painel do Sistema — ${empresa.nome}*\n` +
+          `👤 *Usuário:* ${usuarioSistema.nome} (${usuarioSistema.perfil})\n\n` +
+          `➡️ 🍺 *Comandas Abertas:* ${(cmdsAbertas || []).length}\n` +
+          `➡️ 🛵 *Deliveries Ativos:* ${(delivPend || []).length}\n` +
+          `➡️ 🚨 *Produtos Estoque Baixo:* ${criticos}\n` +
+          (proxVal > 0 ? `➡️ ⏳ *Validade Próxima (<=15d):* ${proxVal}\n` : '') +
+          `\nPara testar o atendimento de cliente, digite */cardapio*.`
+      );
+      return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
+
+    // Avaliação rápida pós-entrega (1 a 5 sem sessão ativa)
+    if (!state && /^[1-5]$/.test(texto)) {
+      await responder(`⭐ Muito obrigado pela sua nota *${texto}/5*! Sua opinião ajuda a melhorar ainda mais nosso atendimento.`);
+      return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
+
+    if (!state || texto === '/start' || upper === 'OI' || upper === 'OLÁ' || upper === 'OLA' || upper === 'MENU' || ehComandoCardapio) {
       const novoEstado: BotSessionState = {
         etapa: 'ITENS',
         itens: [],
@@ -293,9 +426,48 @@ Deno.serve(async (req) => {
     }
 
     if (state.etapa === 'ITENS') {
+      if (upper === 'CARRINHO' || upper === 'VER CARRINHO') {
+        if (state.itens.length === 0) {
+          await responder('🛍️ Seu carrinho está vazio.\n\n' + montarCardapio());
+        } else {
+          const total = state.itens.reduce((acc, i) => acc + i.subtotal, 0);
+          await responder(
+            `🛍️ *Seu Carrinho Atual:*\n\n${formatarItensComSetas(state.itens)}\n\n` +
+              `💰 *Subtotal: ${moeda(total)}*\n\n` +
+              `Digite *REMOVER <nº>* para tirar um item, *LIMPAR*, mais itens ou *FINALIZAR*.`
+          );
+        }
+        return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+
+      if (upper === 'LIMPAR') {
+        state.itens = [];
+        await salvarEstado(state);
+        await responder('🗑️ Carrinho esvaziado!\n\n' + montarCardapio());
+        return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+
+      const remMatch = upper.match(/^REMOVER\s+(\d+)$/);
+      if (remMatch) {
+        const remIdx = Number(remMatch[1]) - 1;
+        if (remIdx < 0 || remIdx >= state.itens.length) {
+          await responder('Item não encontrado no carrinho. Digite *CARRINHO* para conferir a numeração.');
+        } else {
+          const [removido] = state.itens.splice(remIdx, 1);
+          await salvarEstado(state);
+          const total = state.itens.reduce((acc, i) => acc + i.subtotal, 0);
+          await responder(
+            `🗑️ Removido: *${removido.produto_nome}*\n` +
+              `Subtotal atual: *${moeda(total)}*\n\n` +
+              `Digite mais itens, *CARRINHO* ou *FINALIZAR*.`
+          );
+        }
+        return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+
       if (upper === 'FINALIZAR' || upper === 'PRONTO' || upper === 'CONCLUIR') {
         if (state.itens.length === 0) {
-          await responder('Seu carrinho ainda está vazio. Escolha pelo menos 1 item pelo número:\n\n' + montarCardapio());
+          await responder('Seu carrinho ainda está vazio. Escolha pelo menos 1 item:\n\n' + montarCardapio());
           return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
         }
         state.etapa = 'NOME';
@@ -311,21 +483,34 @@ Deno.serve(async (req) => {
       const adicionados: string[] = [];
       for (const parte of partes) {
         const norm = parte.replace(/\s+/g, '');
-        const match = norm.match(/^(\d+)(?:[xX*](\d+))?$/);
-        if (!match) {
-          await responder('Formato inválido. Digite o número do produto e quantidade (ex.: `5x2`, `5 x 2`, `1, 2x3`) ou digite *FINALIZAR*.');
-          return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+        const matchNum = norm.match(/^(\d+)(?:[xX*](\d+))?$/);
+        let prod: (typeof catalogo)[number] | undefined;
+        let qtd = 1;
+
+        if (matchNum) {
+          const idx = Number(matchNum[1]) - 1;
+          qtd = Math.max(1, Number(matchNum[2] || 1));
+          prod = catalogo[idx];
+          if (!prod) {
+            await responder(`Produto nº ${matchNum[1]} não encontrado no cardápio. Confira os números acima.`);
+            return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+          }
+        } else {
+          // Entendimento de texto livre (ex.: "quero 2 heineken")
+          const textoLimpo = parte
+            .replace(/\b(quero|me ve|manda|adiciona|coloca|por favor|de|uma|um)\b/gi, ' ')
+            .trim();
+          const qtdMatch = textoLimpo.match(/^(\d+)\s*[xX*]?\s+(.+)$/);
+          const termo = (qtdMatch ? qtdMatch[2] : textoLimpo).trim().toLowerCase();
+          qtd = qtdMatch ? Math.max(1, Number(qtdMatch[1])) : 1;
+          prod = catalogo.find((p) => p.nome.toLowerCase().includes(termo));
+          if (!prod) {
+            await responder('Não encontrei esse item. Digite o número do cardápio (ex.: `1` ou `1x2`) ou *FINALIZAR*.');
+            return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+          }
         }
 
-        const idx = Number(match[1]) - 1;
-        const qtd = Math.max(1, Number(match[2] || 1));
-        const prod = catalogo[idx];
-        if (!prod) {
-          await responder(`Produto nº ${match[1]} não encontrado no cardápio. Confira os números acima.`);
-          return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
-        }
-
-        const existente = state.itens.find((i) => i.produto_id === prod.id);
+        const existente = state.itens.find((i) => i.produto_id === prod!.id);
         if (existente) {
           existente.quantidade += qtd;
           existente.subtotal = existente.quantidade * existente.preco_unitario;
@@ -338,24 +523,71 @@ Deno.serve(async (req) => {
             subtotal: qtd * Number(prod.preco_venda)
           });
         }
-        adicionados.push(`*${qtd}x ${prod.nome}* (${moeda(qtd * Number(prod.preco_venda))})`);
+        adicionados.push(`➡️ *${qtd}x ${prod.nome}* (${moeda(qtd * Number(prod.preco_venda))})`);
       }
 
       await salvarEstado(state);
       const totalParcial = state.itens.reduce((acc, i) => acc + i.subtotal, 0);
       await responder(
-        `✅ Adicionado: ${adicionados.join(', ')}\n` +
-          `Subtotal atual: *${moeda(totalParcial)}*\n\n` +
-          `Digite outro item (ex.: \`2x1\`) ou digite *FINALIZAR*.`
+        `✅ *Itens adicionados:*\n${adicionados.join('\n')}\n\n` +
+          `💰 Subtotal atual: *${moeda(totalParcial)}*\n\n` +
+          `Digite outro item, *CARRINHO*, *REMOVER <nº>* ou *FINALIZAR*.`
       );
       return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 
     if (state.etapa === 'NOME') {
-      state.cliente = texto === '1' ? entrada.nome : texto;
+      const nomeEscolhido = texto === '1' ? entrada.nome : texto;
+      state.cliente = nomeEscolhido;
+
+      // Busca automática de cliente cadastrado no sistema (por nome ou telefone)
+      const { data: cliEncontrados } = await admin
+        .from('clientes')
+        .select('nome,telefone,endereco')
+        .eq('empresa_id', empresaId)
+        .ilike('nome', `%${nomeEscolhido}%`)
+        .limit(1);
+      const cli = (cliEncontrados && cliEncontrados[0]) as
+        | { nome?: string; telefone?: string; endereco?: string }
+        | undefined;
+
+      if (cli && cli.endereco) {
+        state.cliente = cli.nome || nomeEscolhido;
+        if (cli.telefone && !state.telefone) state.telefone = cli.telefone;
+        state.endereco = cli.endereco;
+        state.etapa = 'CONFIRMAR_CADASTRO';
+        await salvarEstado(state);
+        await responder(
+          `👋 *Encontrei seu cadastro no sistema!*\n\n` +
+            `👤 *Nome:* ${state.cliente}\n` +
+            `📞 *Telefone:* ${state.telefone || 'Não informado'}\n` +
+            `📍 *Endereço:* ${state.endereco}\n\n` +
+            `Deseja entregar neste endereço?\n` +
+            `➡️ *1* - Sim, usar este endereço\n` +
+            `➡️ *2* - Informar outro endereço`
+        );
+        return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+
       state.etapa = 'ENDERECO';
       await salvarEstado(state);
       await responder(`Obrigado, *${state.cliente}*!\nAgora informe o *endereço completo para entrega* (Rua, número, bairro e ponto de referência):`);
+      return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
+
+    if (state.etapa === 'CONFIRMAR_CADASTRO') {
+      if (texto === '1' || upper === 'SIM') {
+        state.etapa = 'PAGAMENTO';
+        await salvarEstado(state);
+        await responder(
+          `Perfeito, endereço confirmado!\nQual será a *forma de pagamento*?\n\n` +
+            `➡️ *1* - PIX\n➡️ *2* - Dinheiro\n➡️ *3* - Cartão Débito\n➡️ *4* - Cartão Crédito`
+        );
+        return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+      state.etapa = 'ENDERECO';
+      await salvarEstado(state);
+      await responder(`Sem problemas! Informe o *novo endereço completo para entrega*:`);
       return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 
@@ -365,7 +597,7 @@ Deno.serve(async (req) => {
       await salvarEstado(state);
       await responder(
         `Endereço anotado!\nQual será a *forma de pagamento*?\n\n` +
-          `1 - PIX\n2 - Dinheiro\n3 - Cartão Débito\n4 - Cartão Crédito`
+          `➡️ *1* - PIX\n➡️ *2* - Dinheiro\n➡️ *3* - Cartão Débito\n➡️ *4* - Cartão Crédito`
       );
       return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
@@ -381,7 +613,7 @@ Deno.serve(async (req) => {
       };
       const forma = mapaPgto[upper] || mapaPgto[texto] || '';
       if (!forma) {
-        await responder('Escolha uma opção válida:\n1 - PIX\n2 - Dinheiro\n3 - Cartão Débito\n4 - Cartão Crédito');
+        await responder('Escolha uma opção válida:\n➡️ *1* - PIX\n➡️ *2* - Dinheiro\n➡️ *3* - Cartão Débito\n➡️ *4* - Cartão Crédito');
         return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
       }
       state.forma_pagamento = forma;
@@ -391,40 +623,50 @@ Deno.serve(async (req) => {
         await responder('Precisa de troco? Se sim, informe para quanto (ex.: `Troco para R$ 100`), ou digite *Não*.');
         return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
       }
-      state.etapa = 'CONFIRMAR';
+      state.etapa = 'OBS';
       await salvarEstado(state);
-      const total = state.itens.reduce((acc, i) => acc + i.subtotal, 0);
-      const resumoItens = state.itens.map((i) => `• ${i.quantidade}x ${i.produto_nome} (${moeda(i.subtotal)})`).join('\n');
-      await responder(
-        `📋 *Resumo do Pedido*\n\n${resumoItens}\n\n` +
-          `👤 Cliente: ${state.cliente}\n📍 Endereço: ${state.endereco}\n💳 Pagamento: ${state.forma_pagamento}\n💰 *Total: ${moeda(total)}*\n\n` +
-          `Digite *1* para *CONFIRMAR* ou *2* para *CANCELAR*.`
-      );
+      await responder('📝 Alguma *observação* para o pedido? (Ex.: ponto de referência, sem gelo, interfone)\nDigite a observação ou envie *Não*.');
       return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 
     if (state.etapa === 'TROCO') {
       state.observacoes = upper === 'NAO' || upper === 'NÃO' ? 'Sem troco' : texto;
+      state.etapa = 'OBS';
+      await salvarEstado(state);
+      await responder('📝 Alguma *observação* para o pedido? (Ex.: ponto de referência, sem gelo, interfone)\nDigite a observação ou envie *Não*.');
+      return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
+
+    if (state.etapa === 'OBS') {
+      const obsCli = upper === 'NAO' || upper === 'NÃO' || upper === 'N' ? '' : texto.trim();
+      state.observacoes = [state.observacoes, obsCli].filter(Boolean).join(' | ');
       state.etapa = 'CONFIRMAR';
       await salvarEstado(state);
-      const total = state.itens.reduce((acc, i) => acc + i.subtotal, 0);
-      const resumoItens = state.itens.map((i) => `• ${i.quantidade}x ${i.produto_nome} (${moeda(i.subtotal)})`).join('\n');
-      await responder(
-        `📋 *Resumo do Pedido*\n\n${resumoItens}\n\n` +
-          `👤 Cliente: ${state.cliente}\n📍 Endereço: ${state.endereco}\n💵 Pagamento: Dinheiro (${state.observacoes})\n💰 *Total: ${moeda(total)}*\n\n` +
-          `Digite *1* para *CONFIRMAR* ou *2* para *CANCELAR*.`
-      );
+      const pgtoLabel =
+        state.forma_pagamento === 'Dinheiro' && state.observacoes
+          ? `Dinheiro (${state.observacoes})`
+          : state.forma_pagamento || 'Dinheiro';
+      await responder(montarResumoPedidoTexto(state, pgtoLabel));
       return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 
     if (state.etapa === 'CONFIRMAR') {
-      if (texto === '2') {
+      if (texto === '2' || upper === 'ALTERAR') {
+        state.etapa = 'ITENS';
+        await salvarEstado(state);
+        await responder(
+          `✏️ *Modo de Alteração*\n\n🛍️ *Itens atuais:*\n${formatarItensComSetas(state.itens)}\n\n` +
+            `Digite *REMOVER <nº>*, adicione novos itens ou digite *FINALIZAR* quando estiver tudo certo.`
+        );
+        return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+      if (texto === '3') {
         await salvarEstado(null);
         await responder('❌ Pedido cancelado. Mande um Oi quando quiser recomeçar!');
         return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
       }
       if (texto !== '1' && upper !== 'CONFIRMAR' && upper !== 'SIM') {
-        await responder('Digite *1* para CONFIRMAR o pedido ou *2* para CANCELAR.');
+        await responder('Digite *1* para CONFIRMAR, *2* para ALTERAR ou *3* para CANCELAR.');
         return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
       }
 
@@ -434,16 +676,19 @@ Deno.serve(async (req) => {
       const valorProdutos = state.itens.reduce((acc, i) => acc + i.subtotal, 0);
       const { data: ultimosPed } = await admin
         .from('delivery')
-        .select('pedido')
+        .select('id,pedido')
         .eq('empresa_id', empresaId);
       let maiorNum = 0;
-      for (const r of (ultimosPed || []) as Array<{ pedido?: string }>) {
+      let maiorDelId = 0;
+      for (const r of (ultimosPed || []) as Array<{ id?: string; pedido?: string }>) {
         const m = String(r.pedido || '').trim().match(/^(\d+)/);
         if (m) maiorNum = Math.max(maiorNum, Number(m[1]) || 0);
+        const mid = String(r.id || '').trim().match(/^DEL-0*(\d+)$/i);
+        if (mid) maiorDelId = Math.max(maiorDelId, Number(mid[1]) || 0);
       }
       const tagBot = canal === 'telegram' ? 'BOT TG' : 'BOT ZAP';
       const numPedido = `${maiorNum + 1} (${tagBot})`;
-      const deliveryId = `DEL-${Date.now().toString(36).toUpperCase()}-${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+      const deliveryId = `DEL-${String(maiorDelId + 1).padStart(4, '0')}`;
       const agoraIso = new Date().toISOString();
 
       const { error: delErr } = await admin.from('delivery').insert({
@@ -468,6 +713,38 @@ Deno.serve(async (req) => {
           status: 500,
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });
+      }
+
+      // Salva canal e chatId de origem para notificações de EM_ROTA e ENTREGUE
+      await admin.from('config').upsert(
+        {
+          chave: `DELIVERY_ORIGEM_${deliveryId}`,
+          valor: JSON.stringify({ canal, chatId: entrada.chatId }),
+          updated_at: agoraIso
+        },
+        { onConflict: 'chave' }
+      );
+
+      // Cadastra cliente automaticamente se ainda não existir
+      const nomeCliSalvar = String(state.cliente || entrada.nome || '').trim();
+      if (nomeCliSalvar) {
+        const { data: jaCli } = await admin
+          .from('clientes')
+          .select('id')
+          .eq('empresa_id', empresaId)
+          .ilike('nome', nomeCliSalvar)
+          .limit(1);
+        if (!jaCli || jaCli.length === 0) {
+          await admin.from('clientes').insert({
+            id: `CLI-${Date.now().toString(36).toUpperCase()}`,
+            empresa_id: empresaId,
+            nome: nomeCliSalvar,
+            telefone: state.telefone || '',
+            endereco: state.endereco || '',
+            limite_fiado: 0,
+            observacoes: `Cadastro automático (${tagBot})`
+          });
+        }
       }
 
       const itensRows = state.itens.map((it, i) => ({

@@ -9,6 +9,7 @@ import {
   FileText,
   Lock,
   LogOut,
+  Monitor,
   Package,
   Printer,
   Settings,
@@ -38,7 +39,7 @@ import {
   verificarSetupInicial
 } from './services/dataRepository';
 import { getSupabaseClient, isSupabaseConfigured, setSupabaseTenantHeaders } from './services/supabaseClient';
-import { dispararSyncPlanilhaImediata } from './services/sheetBridgeService';
+import { DEFAULT_GAS_WEBAPP_URL, dispararSyncPlanilhaImediata } from './services/sheetBridgeService';
 import { localFolderService, salvarArquivoNaPastaLocal } from './services/localFolderService';
 import {
   getDriveMetaEmpresa,
@@ -47,9 +48,12 @@ import {
 } from './services/googleDriveMirrorService';
 import { baixarPacoteRelatoriosGerenciais } from './services/pdfReportService';
 import {
+  getAutoPrintDeliveryEmpresa,
+  imprimirCupomTermicoDelivery,
   imprimirViaIframeOculto,
   type PrintPreviewPayload
 } from './services/thermalPrintService';
+import { beep } from './utils/soundFeedback';
 import { formatarMoeda, obterSubpastaMesAtual } from './utils/formatters';
 import { LoginScreen } from './components/LoginScreen';
 import { Header } from './components/Header';
@@ -57,6 +61,7 @@ import { DashboardTab } from './components/DashboardTab';
 import { PdvTab } from './components/PdvTab';
 import { ComandasTab } from './components/ComandasTab';
 import { DeliveryTab } from './components/DeliveryTab';
+import { MonitorTab } from './components/MonitorTab';
 import { EstoqueTab } from './components/EstoqueTab';
 import { FinanceiroTab } from './components/FinanceiroTab';
 import { CentralOperacionalTab } from './components/CentralOperacionalTab';
@@ -72,6 +77,7 @@ type AbaAtiva =
   | 'pdv'
   | 'comandas'
   | 'delivery'
+  | 'monitor'
   | 'dashboard'
   | 'estoque'
   | 'financeiro'
@@ -101,9 +107,64 @@ export function App() {
   const [configMasterPublica, setConfigMasterPublica] = useState<ConfigMasterSaas | null>(null);
   const [modoSuporteAdmin, setModoSuporteAdmin] = useState(false);
   const [sincronizando, setSincronizando] = useState(false);
+  // Backup automático diário quando backupAuto está ativo
+  useEffect(() => {
+    if (!snapshot || !sessao || !snapshot.configsExtras.backupAuto) return;
+    const empId = sessao.unidadeAtivaId;
+    const hojeYmd = new Date().toISOString().slice(0, 10);
+    const keyUlt = `gn360_ultimo_backup_auto_${empId}`;
+    const ult = localStorage.getItem(keyUlt) || '';
+    if (ult.slice(0, 10) === hojeYmd) return;
+
+    void (async () => {
+      try {
+        const pastaSt = await localFolderService.obterStatus();
+        if (!pastaSt.conectado) return;
+        const json = JSON.stringify(snapshot, null, 2);
+        const nomeArq = `Backup_Auto_${snapshot.empresa.nome.replace(/\s+/g, '_')}_${hojeYmd}.json`;
+        const res = await salvarArquivoNaPastaLocal(
+          snapshot.empresa.nome,
+          'Backup',
+          obterSubpastaMesAtual(),
+          nomeArq,
+          json
+        );
+        if (res.ok) {
+          localStorage.setItem(keyUlt, new Date().toISOString());
+        }
+      } catch {
+        // non-blocking
+      }
+    })();
+  }, [snapshot, sessao]);
+
   const [modalSairAberto, setModalSairAberto] = useState(false);
   const [saindo, setSaindo] = useState(false);
   const [toasts, setToasts] = useState<ToastMensagem[]>([]);
+  const seenDeliveryIdsRef = useRef<Set<string> | null>(null);
+
+  // Auto-impressão global de novos pedidos Delivery (funciona em qualquer aba)
+  useEffect(() => {
+    if (!snapshot || !sessao) {
+      seenDeliveryIdsRef.current = null;
+      return;
+    }
+    const idsAtuais = new Set((snapshot.delivery || []).map((p) => p.id));
+    if (seenDeliveryIdsRef.current === null) {
+      seenDeliveryIdsRef.current = idsAtuais;
+      return;
+    }
+    if (getAutoPrintDeliveryEmpresa(sessao.unidadeAtivaId)) {
+      const novos = (snapshot.delivery || []).filter(
+        (p) => !seenDeliveryIdsRef.current!.has(p.id) && p.status === 'PENDENTE'
+      );
+      for (const novo of novos) {
+        beep();
+        imprimirCupomTermicoDelivery(novo, snapshot.empresa);
+      }
+    }
+    seenDeliveryIdsRef.current = idsAtuais;
+  }, [snapshot, sessao]);
   const [statusSync, setStatusSync] = useState<StatusSync>({
     bancoConectado: isSupabaseConfigured(),
     modoBanco: isSupabaseConfigured() ? 'SUPABASE' : 'LOCAL',
@@ -313,12 +374,17 @@ export function App() {
 
   async function handleSincronizarManual() {
     if (!sessao) return;
-    const urlBridge = snapshot?.configsExtras.webappUrl;
+    const ehMatriz = sessao.unidadeAtivaId === 'EMP-MATRIZ-DEFAULT' || sessao.empresa.tipo === 'MATRIZ';
+    const urlBridge = snapshot?.configsExtras.webappUrl || (ehMatriz ? DEFAULT_GAS_WEBAPP_URL : '');
     if (urlBridge) {
-      await dispararSyncPlanilhaImediata(urlBridge, sessao.unidadeAtivaId, 'SYNC_BIDIRECTIONAL');
+      await dispararSyncPlanilhaImediata(urlBridge, sessao.unidadeAtivaId, 'SYNC_BIDIRECTIONAL', sessao.token);
       await new Promise((r) => setTimeout(r, 1500));
     }
     await carregarDados(sessao);
+    setStatusSync((prev) => ({
+      ...prev,
+      ultimaSincronizacao: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+    }));
     notify(
       urlBridge
         ? 'Planilha Google, Supabase e Painel 360° sincronizados!'
@@ -521,6 +587,7 @@ export function App() {
     pdv: '⚡ PDV Balcão & Catálogo',
     comandas: '🧾 Comandas Balcão',
     delivery: '🛵 Módulo Delivery',
+    monitor: '🖥️ Monitor de Preparo (KDS)',
     dashboard: '📊 Panorama 360°',
     estoque: '📦 Estoque & Preços',
     financeiro: '💵 Financeiro & Obrigações',
@@ -706,14 +773,18 @@ export function App() {
         </section>
       )}
 
-      <div className="saas-workspace">
-        {mobileMenuOpen && (
+      <div
+        className="saas-workspace"
+        style={abaAtiva === 'monitor' ? { gridTemplateColumns: '1fr' } : undefined}
+      >
+        {abaAtiva !== 'monitor' && mobileMenuOpen && (
           <div
             className="mobile-sidebar-backdrop no-print"
             onClick={() => setMobileMenuOpen(false)}
             aria-hidden="true"
           />
         )}
+        {abaAtiva !== 'monitor' && (
         <nav
           className={`nav-tabs no-print ${mobileMenuOpen ? 'mobile-open' : ''}`}
           onClick={(e) => {
@@ -765,6 +836,14 @@ export function App() {
             {deliverysPendentesCount > 0 && (
               <span className="nav-badge warn">{deliverysPendentesCount}</span>
             )}
+          </button>
+
+          <button
+            type="button"
+            className="nav-tab-btn"
+            onClick={() => setAbaAtiva('monitor')}
+          >
+            <Monitor size={16} /> <span>Monitor Preparo (KDS)</span>
           </button>
 
           <div className="nav-section-label">Gestão &amp; Financeiro</div>
@@ -884,6 +963,7 @@ export function App() {
             </>
           )}
         </nav>
+        )}
 
         <main className="saas-main">
           <div className="page-title-bar no-print">
@@ -1066,6 +1146,16 @@ export function App() {
 
               {abaAtiva === 'relatorios' && !isOperador && (
                 <RelatoriosTab snapshot={snapshot} statusSync={statusSync} onNotify={notify} />
+              )}
+
+              {abaAtiva === 'monitor' && (
+                <MonitorTab
+                  sessao={sessao}
+                  comandas={snapshot.comandas}
+                  deliverys={snapshot.delivery}
+                  onNotify={notify}
+                  onVoltarSistema={() => setAbaAtiva('pdv')}
+                />
               )}
 
               {abaAtiva === 'config' && isDonoOuAdmin && (

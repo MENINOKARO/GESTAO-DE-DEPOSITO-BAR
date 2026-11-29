@@ -37,6 +37,8 @@ export function EquipeTab({ sessao, usuarios, onNotify, onAtualizar }: EquipeTab
   const [novoEmail, setNovoEmail] = useState('');
   const [novoPerfil, setNovoPerfil] = useState<PerfilUsuario>('VENDEDOR');
   const [novaSenhaInicial, setNovaSenhaInicial] = useState('');
+  const [novoTelegramId, setNovoTelegramId] = useState('');
+  const [novoWhatsappId, setNovoWhatsappId] = useState('');
 
   // Modal Editar Colaborador
   const [usuarioEditando, setUsuarioEditando] = useState<Usuario | null>(null);
@@ -46,6 +48,8 @@ export function EquipeTab({ sessao, usuarios, onNotify, onAtualizar }: EquipeTab
   const [editPerfil, setEditPerfil] = useState<PerfilUsuario>('VENDEDOR');
   const [editAtivo, setEditAtivo] = useState(true);
   const [editNovaSenha, setEditNovaSenha] = useState('');
+  const [editTelegramId, setEditTelegramId] = useState('');
+  const [editWhatsappId, setEditWhatsappId] = useState('');
 
   // Modal Redefinir Senha (focado)
   const [usuarioSenhaModal, setUsuarioSenhaModal] = useState<Usuario | null>(null);
@@ -58,6 +62,8 @@ export function EquipeTab({ sessao, usuarios, onNotify, onAtualizar }: EquipeTab
     setNovoEmail('');
     setNovoPerfil('VENDEDOR');
     setNovaSenhaInicial('');
+    setNovoTelegramId('');
+    setNovoWhatsappId('');
   }
 
   async function handleCriarColaborador(e: FormEvent) {
@@ -74,7 +80,9 @@ export function EquipeTab({ sessao, usuarios, onNotify, onAtualizar }: EquipeTab
         nome: novoNome,
         email: novoEmail,
         perfil: novoPerfil,
-        senha: novaSenhaInicial
+        senha: novaSenhaInicial,
+        telegram_chat_id: novoTelegramId,
+        whatsapp_id: novoWhatsappId
       });
       if (res.ok) {
         limparNovoForm();
@@ -97,6 +105,8 @@ export function EquipeTab({ sessao, usuarios, onNotify, onAtualizar }: EquipeTab
     setEditPerfil(u.perfil);
     setEditAtivo(u.ativo !== false);
     setEditNovaSenha('');
+    setEditTelegramId(u.telegram_chat_id || '');
+    setEditWhatsappId(u.whatsapp_id || '');
   }
 
   async function handleSalvarEdicaoModal(e: FormEvent) {
@@ -123,7 +133,9 @@ export function EquipeTab({ sessao, usuarios, onNotify, onAtualizar }: EquipeTab
         email: editEmail,
         perfil: editPerfil,
         ativo: editAtivo,
-        novaSenha: editNovaSenha.trim() ? editNovaSenha.trim() : undefined
+        novaSenha: editNovaSenha.trim() ? editNovaSenha.trim() : undefined,
+        telegram_chat_id: editTelegramId,
+        whatsapp_id: editWhatsappId
       });
       if (res.ok) {
         setUsuarioEditando(null);
@@ -304,6 +316,22 @@ export function EquipeTab({ sessao, usuarios, onNotify, onAtualizar }: EquipeTab
                   value={novaSenhaInicial}
                   onChange={(e) => setNovaSenhaInicial(e.target.value)}
                   required
+                />
+              </div>
+              <div>
+                <label className="field-label">ID Telegram (Reconhecimento Bot)</label>
+                <input
+                  className="field-input"
+                  value={novoTelegramId}
+                  onChange={(e) => setNovoTelegramId(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="field-label">WhatsApp / ID Zap (DDD + Número)</label>
+                <input
+                  className="field-input"
+                  value={novoWhatsappId}
+                  onChange={(e) => setNovoWhatsappId(e.target.value)}
                 />
               </div>
               <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6 }}>
@@ -506,6 +534,25 @@ export function EquipeTab({ sessao, usuarios, onNotify, onAtualizar }: EquipeTab
                   value={editNovaSenha}
                   onChange={(e) => setEditNovaSenha(e.target.value)}
                 />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                <div>
+                  <label className="field-label">ID Telegram (Bot)</label>
+                  <input
+                    className="field-input"
+                    value={editTelegramId}
+                    onChange={(e) => setEditTelegramId(e.target.value)}
+                  />
+                </div>
+                <div>
+                  <label className="field-label">WhatsApp / ID Zap</label>
+                  <input
+                    className="field-input"
+                    value={editWhatsappId}
+                    onChange={(e) => setEditWhatsappId(e.target.value)}
+                  />
+                </div>
               </div>
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
