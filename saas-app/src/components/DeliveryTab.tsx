@@ -15,6 +15,7 @@ import { beep, beepErro } from '../utils/soundFeedback';
 import { ClienteQuickModal } from './ClienteQuickModal';
 import { NumberStepper } from './NumberStepper';
 import {
+  enviarExtratoAutomaticoCliente,
   getAutoPrintDeliveryEmpresa,
   imprimirCupomTermicoDelivery,
   setAutoPrintDeliveryEmpresa
@@ -232,6 +233,28 @@ export function DeliveryTab({
     setBusy(true);
     try {
       const res = await atualizarStatusDelivery(sessao, ped, novo, entregadorParam);
+      if (res.ok && novo === 'ENTREGUE') {
+        if (autoPrint) {
+          imprimirCupomTermicoDelivery(ped, sessao.empresa);
+        }
+        if (ped.telefone) {
+          void enviarExtratoAutomaticoCliente(sessao.empresa, {
+            titulo: 'Extrato de Pedido Delivery',
+            pedido: ped.pedido || ped.id,
+            cliente: ped.cliente,
+            telefoneCliente: ped.telefone,
+            itens: (ped.itens || []).map((it) => ({
+              produto_nome: it.produto_nome,
+              quantidade: it.quantidade,
+              subtotal: it.subtotal
+            })),
+            taxaExtra: Number(ped.taxa_entrega) || 0,
+            taxaLabel: 'Taxa de Entrega',
+            total: Number(ped.total) || 0,
+            formaPagamento: String(ped.forma_pagamento || 'PIX')
+          });
+        }
+      }
       onNotify(res.msg, res.ok ? 'success' : 'error');
       setPedidoDespachar(null);
       await onAtualizar();

@@ -32,7 +32,11 @@ import {
 } from '../services/dataRepository';
 import { formatarDataHoraBr, formatarMoeda } from '../utils/formatters';
 import { beep, beepErro } from '../utils/soundFeedback';
-import { imprimirCupomTermicoComanda } from '../services/thermalPrintService';
+import {
+  enviarExtratoAutomaticoCliente,
+  getAutoPrintDeliveryEmpresa,
+  imprimirCupomTermicoComanda
+} from '../services/thermalPrintService';
 import { ClienteQuickModal } from './ClienteQuickModal';
 import { NumberStepper } from './NumberStepper';
 import { PixPaymentBox } from './PixPaymentBox';
@@ -383,7 +387,7 @@ export function ComandasTab({
       const taxa10Total = Math.max(0, parseFloat(taxaServicoInput.replace(',', '.')) || 0);
       const res = await receberEFecharComanda(sessao, comandaFechar, formaFechar, obsOutroFechar, taxa10Total);
       if (res.ok) {
-        setPromptImprimirComanda({
+        const dadosExtrato = {
           pedido: comandaFechar.pedido,
           cliente: comandaFechar.cliente,
           itens: (comandaFechar.itens || []).map((it) => ({
@@ -399,7 +403,27 @@ export function ComandasTab({
           formaPagamento: formaFechar,
           vendedorNome: sessao.usuario.nome,
           parcial: false
-        });
+        };
+        if (getAutoPrintDeliveryEmpresa(sessao.unidadeAtivaId)) {
+          imprimirCupomTermicoComanda(dadosExtrato, empresa);
+        }
+        const cliMatch = clientes.find(
+          (c) => String(c.nome || '').trim().toLowerCase() === String(comandaFechar.cliente || '').trim().toLowerCase()
+        );
+        if (cliMatch?.telefone) {
+          void enviarExtratoAutomaticoCliente(empresa, {
+            titulo: 'Extrato de Comanda',
+            pedido: comandaFechar.pedido,
+            cliente: comandaFechar.cliente,
+            telefoneCliente: cliMatch.telefone,
+            itens: dadosExtrato.itens,
+            taxaExtra: taxa10Total,
+            taxaLabel: 'Taxa de Serviço (10%)',
+            total: dadosExtrato.valorPagoAgora,
+            formaPagamento: formaFechar
+          });
+        }
+        setPromptImprimirComanda(dadosExtrato);
         setComandaFecharId(null);
         onNotify(res.msg, 'success');
         if (formaFechar === 'Outro') {

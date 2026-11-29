@@ -289,7 +289,7 @@ Deno.serve(async (req) => {
     const upper = texto.toUpperCase();
 
     if (canal === 'telegram' && entrada.chatId) {
-      void admin.from('config').upsert(
+      await admin.from('config').upsert(
         {
           chave: `TG_ULTIMO_CHAT_${empresaId}`,
           valor: JSON.stringify({ chatId: entrada.chatId, nome: entrada.nome, updatedAt: Date.now() }),
@@ -298,6 +298,20 @@ Deno.serve(async (req) => {
         { onConflict: 'chave' }
       );
     }
+
+    const telefonesBrEquivalentes = (aRaw: string, bRaw: string): boolean => {
+      let a = String(aRaw || '').replace(/\D/g, '');
+      let b = String(bRaw || '').replace(/\D/g, '');
+      if (!a || !b || a.length < 8 || b.length < 8) return false;
+      if (a.startsWith('55') && a.length > 11) a = a.slice(2);
+      if (b.startsWith('55') && b.length > 11) b = b.slice(2);
+      if (a === b || a.endsWith(b) || b.endsWith(a)) return true;
+      // Trata diferença do 9º dígito brasileiro (mesmo DDD + últimos 8 dígitos)
+      if (a.length >= 10 && b.length >= 10) {
+        return a.slice(0, 2) === b.slice(0, 2) && a.slice(-8) === b.slice(-8);
+      }
+      return a.slice(-8) === b.slice(-8);
+    };
 
     // Reconhecimento de Usuário do Sistema (por Telegram ID ou WhatsApp ID)
     const numRemetente = entrada.telefone.replace(/\D/g, '');
@@ -315,9 +329,14 @@ Deno.serve(async (req) => {
       if (canal === 'telegram') {
         return Boolean(tg && tg === entrada.chatId);
       }
-      return Boolean(zap && numRemetente && (numRemetente.endsWith(zap) || zap.endsWith(numRemetente)));
+      return telefonesBrEquivalentes(numRemetente, zap);
     });
     if (!usuarioSistema && canal === 'telegram' && String(empresa.telegram_chat_id || '').trim() === entrada.chatId) {
+      usuarioSistema =
+        listaUsuarios.find((u) => String(u.perfil || '').toUpperCase() === 'DONO') ||
+        listaUsuarios[0];
+    }
+    if (!usuarioSistema && canal !== 'telegram' && telefonesBrEquivalentes(numRemetente, String(empresa.telefone || ''))) {
       usuarioSistema =
         listaUsuarios.find((u) => String(u.perfil || '').toUpperCase() === 'DONO') ||
         listaUsuarios[0];

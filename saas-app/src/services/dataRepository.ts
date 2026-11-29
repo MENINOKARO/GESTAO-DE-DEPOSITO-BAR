@@ -1352,20 +1352,44 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
     const produtosHigienizados = await higienizarIdsProdutosGenericos(client, empId, produtosMesclados);
     const tinhaDeliveryGenerico = deliveryComItens.some((d) => !/^DEL-\d{4,}$/i.test(String(d.id || '').trim()));
     const deliverysHigienizados = await higienizarIdsDeliveryGenericos(client, empId, deliveryComItens);
-    if (tinhaIdGenerico || tinhaDeliveryGenerico || Date.now() - (lastAutoSyncSheetByEmpresa.get(empId) || 0) > 45000) {
+    const usuariosMesclados = ((usrRes.data || []) as Usuario[]).map((u) => {
+      const extra = contatosUsrMap[u.id] || {};
+      return {
+        ...u,
+        telegram_chat_id: u.telegram_chat_id || extra.telegram_chat_id || '',
+        whatsapp_id: u.whatsapp_id || extra.whatsapp_id || ''
+      };
+    });
+    const tinhaUsuarioGenerico = usuariosMesclados.some(
+      (u) =>
+        u.perfil !== 'ADMIN' &&
+        u.id !== sessao.usuario.id &&
+        !/^USR-\d{4,}$/i.test(String(u.id || '').trim())
+    );
+    const usuariosHigienizados = await higienizarIdsUsuariosGenericos(
+      client,
+      empId,
+      usuariosMesclados,
+      sessao.usuario.id
+    );
+    const clientesBrutos = (cliRes.data || []) as Cliente[];
+    const tinhaClienteGenerico = clientesBrutos.some(
+      (c) => !/^CLI-\d{4,}$/i.test(String(c.id || '').trim())
+    );
+    const clientesHigienizados = await higienizarIdsClientesGenericos(client, empId, clientesBrutos);
+    if (
+      tinhaIdGenerico ||
+      tinhaDeliveryGenerico ||
+      tinhaUsuarioGenerico ||
+      tinhaClienteGenerico ||
+      Date.now() - (lastAutoSyncSheetByEmpresa.get(empId) || 0) > 45000
+    ) {
       notificarPlanilhaPosMutacao(sessao);
     }
 
     const tempDb: LocalDatabase = {
       empresas: [empresa],
-      usuarios: ((usrRes.data || []) as Usuario[]).map((u) => {
-        const extra = contatosUsrMap[u.id] || {};
-        return {
-          ...u,
-          telegram_chat_id: u.telegram_chat_id || extra.telegram_chat_id || '',
-          whatsapp_id: u.whatsapp_id || extra.whatsapp_id || ''
-        };
-      }),
+      usuarios: usuariosHigienizados,
       produtos: produtosHigienizados,
       vendas: (vendRes.data || []) as Venda[],
       comandas: comandasComItens,
@@ -1373,7 +1397,7 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
       caixa: (cxRes.data || []) as MovimentoCaixa[],
       contasPagar: (pagRes.data || []) as ContaPagar[],
       contasReceber: (recRes.data || []) as ContaReceber[],
-      clientes: (cliRes.data || []) as Cliente[],
+      clientes: clientesHigienizados,
       logs: (logRes.data || []) as LogAuditoria[],
       compras: (cmpRes.data || []) as Compra[]
     };
@@ -1576,7 +1600,7 @@ export async function registrarVendaPdv(
 
 async function gerarProximoIdSequencial(
   client: ReturnType<typeof getTenantSupabaseClient>,
-  tabela: 'produtos' | 'delivery' | 'comandas' | 'clientes' | 'usuarios' | 'compras',
+  tabela: 'produtos' | 'delivery' | 'comandas' | 'clientes' | 'usuarios' | 'compras' | 'vendas' | 'fluxo_caixa' | 'recebiveis',
   prefixo: string,
   empId: string,
   digitos = 4
@@ -1606,6 +1630,12 @@ async function gerarProximoIdSequencial(
         ? db.clientes
         : tabela === 'usuarios'
         ? db.usuarios
+        : tabela === 'vendas'
+        ? db.vendas
+        : tabela === 'fluxo_caixa'
+        ? db.caixa
+        : tabela === 'recebiveis'
+        ? db.contasReceber
         : db.compras || [];
     lista.filter((item) => item.empresa_id === empId).forEach((item) => extrair(item.id));
   }
@@ -1716,6 +1746,137 @@ async function higienizarIdsProdutosGenericos(
     const db = loadLocalDb();
     db.produtos = db.produtos.map((p) =>
       p.empresa_id === empId && mapaId.has(p.id) ? { ...p, id: mapaId.get(p.id)! } : p
+    );
+    saveLocalDb(db);
+  }
+  return atualizados;
+}
+
+async function higienizarIdsUsuariosGenericos(
+  client: ReturnType<typeof getTenantSupabaseClient>,
+  empId: string,
+  usuarios: Usuario[],
+  sessaoUsuarioId: string
+): Promise<Usuario[]> {
+  const genericos = usuarios.filter(
+    (u) =>
+      u.perfil !== 'ADMIN' &&
+      u.id !== sessaoUsuarioId &&
+      !/^USR-\d{4,}$/i.test(String(u.id || '').trim())
+  );
+  if (genericos.length === 0) return usuarios;
+
+  let maxUsr = 0;
+  for (const u of usuarios) {
+    const m = String(u.id || '').trim().match(/^USR-0*(\d+)$/i);
+    if (m) {
+      const n = parseInt(m[1], 10);
+      if (n > maxUsr) maxUsr = n;
+    }
+  }
+
+  const mapaId = new Map<string, string>();
+  const atualizados = usuarios.map((u) => {
+    if (
+      u.perfil === 'ADMIN' ||
+      u.id === sessaoUsuarioId ||
+      /^USR-\d{4,}$/i.test(String(u.id || '').trim())
+    ) {
+      return u;
+    }
+    maxUsr += 1;
+    const novoId = `USR-${String(maxUsr).padStart(4, '0')}`;
+    mapaId.set(u.id, novoId);
+    return { ...u, id: novoId };
+  });
+
+  if (client) {
+    const keyUsr = `USUARIOS_CONTATOS_${empId.toUpperCase()}`;
+    const localKeyUsr = `gn360_usr_contatos_${empId}`;
+    const contatosMapa = await lerChaveConfigSaas<
+      Record<string, { telegram_chat_id?: string; whatsapp_id?: string }>
+    >(client, keyUsr, localKeyUsr, {});
+    let contatosAlterados = false;
+
+    for (const [antigoId, novoId] of mapaId.entries()) {
+      const { data: rowOrig } = await client
+        .from('usuarios')
+        .select('*')
+        .eq('id', antigoId)
+        .eq('empresa_id', empId)
+        .maybeSingle();
+      if (!rowOrig) continue;
+      const { error: insErr } = await client
+        .from('usuarios')
+        .upsert({ ...(rowOrig as Record<string, unknown>), id: novoId }, { onConflict: 'id' });
+      if (!insErr) {
+        try {
+          await client.from('sessoes').update({ usuario_id: novoId }).eq('usuario_id', antigoId);
+        } catch {
+          // ignore
+        }
+        if (contatosMapa[antigoId]) {
+          contatosMapa[novoId] = contatosMapa[antigoId];
+          delete contatosMapa[antigoId];
+          contatosAlterados = true;
+        }
+        await client.from('usuarios').delete().eq('id', antigoId).eq('empresa_id', empId);
+      }
+    }
+    if (contatosAlterados) {
+      await gravarChaveConfigSaas(client, keyUsr, localKeyUsr, contatosMapa);
+    }
+  } else {
+    const db = loadLocalDb();
+    db.usuarios = db.usuarios.map((u) =>
+      u.empresa_id === empId && mapaId.has(u.id) ? { ...u, id: mapaId.get(u.id)! } : u
+    );
+    saveLocalDb(db);
+  }
+  return atualizados;
+}
+
+async function higienizarIdsClientesGenericos(
+  client: ReturnType<typeof getTenantSupabaseClient>,
+  empId: string,
+  clientes: Cliente[]
+): Promise<Cliente[]> {
+  const genericos = clientes.filter((c) => !/^CLI-\d{4,}$/i.test(String(c.id || '').trim()));
+  if (genericos.length === 0) return clientes;
+
+  let maxCli = 0;
+  for (const c of clientes) {
+    const m = String(c.id || '').trim().match(/^CLI-0*(\d+)$/i);
+    if (m) {
+      const n = parseInt(m[1], 10);
+      if (n > maxCli) maxCli = n;
+    }
+  }
+
+  const mapaId = new Map<string, string>();
+  const atualizados = clientes.map((c) => {
+    if (/^CLI-\d{4,}$/i.test(String(c.id || '').trim())) return c;
+    maxCli += 1;
+    const novoId = `CLI-${String(maxCli).padStart(4, '0')}`;
+    mapaId.set(c.id, novoId);
+    return { ...c, id: novoId };
+  });
+
+  if (client) {
+    for (const [antigoId, novoId] of mapaId.entries()) {
+      const alvo = clientes.find((c) => c.id === antigoId);
+      if (!alvo) continue;
+      const { error: insErr } = await client
+        .from('clientes')
+        .upsert({ ...alvo, id: novoId }, { onConflict: 'id' });
+      if (!insErr) {
+        await client.from('clientes').delete().eq('id', antigoId).eq('empresa_id', empId);
+      }
+    }
+  } else {
+    const db = loadLocalDb();
+    db.clientes = db.clientes.map((c) =>
+      c.empresa_id === empId && mapaId.has(c.id) ? { ...c, id: mapaId.get(c.id)! } : c
     );
     saveLocalDb(db);
   }
@@ -2948,8 +3109,10 @@ export async function criarUsuarioEquipe(
   const senhaHash = await sha256Hex(dados.senha.trim());
   const tgId = String(dados.telegram_chat_id || '').trim();
   const zapId = String(dados.whatsapp_id || '').replace(/\D/g, '').trim();
+  const client = getTenantSupabaseClient(sessao);
+  const novoUsrId = await gerarProximoIdSequencial(client, 'usuarios', 'USR', empId, 4);
   const novoUser: Usuario & { senha_hash: string } = {
-    id: gerarId('USR'),
+    id: novoUsrId,
     empresa_id: empId,
     grupo_id: sessao.empresa.grupo_id,
     username: uname,
@@ -2961,7 +3124,6 @@ export async function criarUsuarioEquipe(
     telegram_chat_id: tgId || undefined
   };
 
-  const client = getTenantSupabaseClient(sessao);
   if (client) {
     const { error } = await client.from('usuarios').insert(novoUser);
     if (error) return { ok: false, msg: error.message };

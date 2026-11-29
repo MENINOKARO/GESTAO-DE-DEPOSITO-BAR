@@ -26,6 +26,11 @@ import {
   registrarVendaPdv
 } from '../services/dataRepository';
 import { formatarMoeda } from '../utils/formatters';
+import {
+  enviarExtratoAutomaticoCliente,
+  getAutoPrintDeliveryEmpresa,
+  imprimirCupomTermicoVenda
+} from '../services/thermalPrintService';
 import { beep, beepErro } from '../utils/soundFeedback';
 import { NumberStepper } from './NumberStepper';
 import { ClienteQuickModal } from './ClienteQuickModal';
@@ -303,6 +308,45 @@ export function PdvTab({
         permitirEstoqueNegativo
       );
       if (res.ok) {
+        const nomeCliFinal = clienteNome.trim() || 'Consumidor Final (Balcão)';
+        const itensExtrato = carrinho.map((it) => {
+          const precoUnit = Number(it.produto.preco_venda) || 0;
+          return {
+            produto_nome: it.produto.nome,
+            quantidade: it.quantidade,
+            preco_unitario: precoUnit,
+            subtotal: it.quantidade * precoUnit
+          };
+        });
+        const totalVenda = itensExtrato.reduce((acc, it) => acc + it.subtotal, 0);
+        const pedidoNum = new Date().toISOString().slice(11, 19).replace(/:/g, '');
+        if (getAutoPrintDeliveryEmpresa(sessao.unidadeAtivaId)) {
+          imprimirCupomTermicoVenda(
+            {
+              pedido: `PDV-${pedidoNum}`,
+              cliente: nomeCliFinal,
+              itens: itensExtrato,
+              total: totalVenda,
+              formaPagamento: formaPgto,
+              vendedorNome: sessao.usuario.nome
+            },
+            empresa
+          );
+        }
+        const cliObj = clientes.find(
+          (c) => String(c.nome || '').trim().toLowerCase() === nomeCliFinal.toLowerCase()
+        );
+        if (cliObj?.telefone) {
+          void enviarExtratoAutomaticoCliente(empresa, {
+            titulo: 'Extrato de Compra (PDV)',
+            pedido: `PDV-${pedidoNum}`,
+            cliente: nomeCliFinal,
+            telefoneCliente: cliObj.telefone,
+            itens: itensExtrato,
+            total: totalVenda,
+            formaPagamento: formaPgto
+          });
+        }
         setModalFecharVendaAberto(false);
         setValorRecebidoDinheiro('');
         limparCarrinho();

@@ -25,19 +25,15 @@ export function setLarguraTermicaEmpresa(empresaId: string, largura: LarguraBobi
 
 export function getAutoPrintDeliveryEmpresa(empresaId: string): boolean {
   try {
-    return localStorage.getItem(KEY_AUTOPRINT_PREFIX + empresaId) === '1';
+    return localStorage.getItem(KEY_AUTOPRINT_PREFIX + empresaId) !== '0';
   } catch {
-    return false;
+    return true;
   }
 }
 
 export function setAutoPrintDeliveryEmpresa(empresaId: string, ativo: boolean): void {
   try {
-    if (ativo) {
-      localStorage.setItem(KEY_AUTOPRINT_PREFIX + empresaId, '1');
-    } else {
-      localStorage.removeItem(KEY_AUTOPRINT_PREFIX + empresaId);
-    }
+    localStorage.setItem(KEY_AUTOPRINT_PREFIX + empresaId, ativo ? '1' : '0');
   } catch {
     // ignore
   }
@@ -859,6 +855,117 @@ export function imprimirCupomTermicoComanda(
   }
 
   imprimirHtmlTermico(html, lar, `Comanda #${dados.pedido}`, txt);
+}
+
+export function imprimirCupomTermicoVenda(
+  dados: {
+    pedido: string;
+    cliente: string;
+    itens: Array<{ produto_nome: string; quantidade: number; preco_unitario: number; subtotal: number }>;
+    total: number;
+    formaPagamento: string;
+    vendedorNome?: string;
+  },
+  empresa: Pick<Empresa, 'id' | 'nome'> & Partial<Pick<Empresa, 'telefone' | 'endereco' | 'cidade' | 'cnpj' | 'chave_pix'>>,
+  largura?: LarguraBobinaTermica
+): void {
+  imprimirCupomTermicoComanda(
+    {
+      pedido: dados.pedido,
+      cliente: dados.cliente,
+      itens: dados.itens,
+      totalComanda: dados.total,
+      taxaServico10: 0,
+      valorPagoAgora: dados.total,
+      saldoRestante: 0,
+      formaPagamento: dados.formaPagamento,
+      vendedorNome: dados.vendedorNome,
+      parcial: false
+    },
+    empresa,
+    largura
+  );
+}
+
+export function montarTextoExtratoCliente(
+  dados: {
+    titulo: string;
+    pedido: string;
+    cliente: string;
+    itens: Array<{ produto_nome: string; quantidade: number; subtotal: number }>;
+    subtotal?: number;
+    taxaExtra?: number;
+    taxaLabel?: string;
+    total: number;
+    formaPagamento: string;
+  },
+  empresa: Pick<Empresa, 'id' | 'nome'> & Partial<Pick<Empresa, 'telefone' | 'endereco' | 'cidade' | 'chave_pix'>>
+): string {
+  const rod = buildRodapeMaster(empresa.id);
+  const linhasItens = (dados.itens || []).map(
+    (it) => `• ${it.quantidade}x ${it.produto_nome} — ${formatarMoeda(it.subtotal)}`
+  );
+  return [
+    `🧾 *${dados.titulo} — ${empresa.nome}*`,
+    `📌 Pedido: *#${dados.pedido}* | 📅 ${formatarDataHoraBr(new Date().toISOString())}`,
+    `👤 Cliente: *${dados.cliente}*`,
+    '',
+    '*Itens:*',
+    ...(linhasItens.length ? linhasItens : ['• Sem itens detalhados']),
+    '',
+    dados.taxaExtra && dados.taxaExtra > 0
+      ? `${dados.taxaLabel || 'Taxa'}: ${formatarMoeda(dados.taxaExtra)}`
+      : '',
+    `💰 *Total: ${formatarMoeda(dados.total)}*`,
+    `💳 Pagamento: *${dados.formaPagamento}*`,
+    empresa.chave_pix && String(dados.formaPagamento).toUpperCase().includes('PIX')
+      ? `🔑 Chave PIX: \`${empresa.chave_pix}\``
+      : '',
+    '',
+    'Obrigado pela preferência!',
+    ...rod.linhasTxt
+  ]
+    .filter((l, idx, arr) => l !== '' || (idx > 0 && arr[idx - 1] !== ''))
+    .join('\n');
+}
+
+export async function enviarExtratoAutomaticoCliente(
+  empresa: Pick<Empresa, 'id' | 'nome'> & Partial<Pick<Empresa, 'telefone' | 'endereco' | 'cidade' | 'chave_pix'>>,
+  dados: {
+    titulo: string;
+    pedido: string;
+    cliente: string;
+    telefoneCliente?: string;
+    itens: Array<{ produto_nome: string; quantidade: number; subtotal: number }>;
+    taxaExtra?: number;
+    taxaLabel?: string;
+    total: number;
+    formaPagamento: string;
+  }
+): Promise<{ ok: boolean; canal?: 'whatsapp' | 'none' }> {
+  const digits = String(dados.telefoneCliente || '').replace(/\D/g, '');
+  if (digits.length < 10) return { ok: false, canal: 'none' };
+
+  const evoUrl = String(localStorage.getItem(`gn360_evo_url_${empresa.id}`) || '').trim();
+  const evoInst = String(localStorage.getItem(`gn360_evo_inst_${empresa.id}`) || '').trim();
+  const evoKey = String(localStorage.getItem(`gn360_evo_key_${empresa.id}`) || '').trim();
+  if (!evoUrl || !evoInst || !evoKey) return { ok: false, canal: 'none' };
+
+  const numero = digits.startsWith('55') ? digits : `55${digits}`;
+  const texto = montarTextoExtratoCliente(dados, empresa);
+  try {
+    const resp = await fetch(
+      `${evoUrl.replace(/\/+$/, '')}/message/sendText/${encodeURIComponent(evoInst)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: evoKey },
+        body: JSON.stringify({ number: numero, text: texto })
+      }
+    );
+    return { ok: resp.ok, canal: 'whatsapp' };
+  } catch {
+    return { ok: false, canal: 'whatsapp' };
+  }
 }
 
 export function imprimirRelatorioTermico(
