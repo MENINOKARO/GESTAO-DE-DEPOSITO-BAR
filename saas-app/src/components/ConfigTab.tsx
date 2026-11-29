@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
   Building,
   Copy,
@@ -14,7 +14,13 @@ import {
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import type { ConfigMasterSaas, PainelSnapshot, SessaoAtiva, StatusSync } from '../types/domain';
-import { criarNovaUnidade, obterConfigMasterSaasPublica, salvarConfiguracoesEmpresa } from '../services/dataRepository';
+import {
+  criarNovaUnidade,
+  obterConfigMasterSaasPublica,
+  obterUltimoChatTelegramEmpresa,
+  salvarConfiguracoesEmpresa,
+  vincularChatIdDonoAutomatico
+} from '../services/dataRepository';
 import { PagamentoAssinaturaCard } from './PagamentoAssinaturaCard';
 import { detectarChatIdTelegram, obterInfoBotTelegram, testarTelegramEmpresa } from '../services/telegramService';
 import {
@@ -86,6 +92,8 @@ export function ConfigTab({
   const [chavePix, setChavePix] = useState(emp.chave_pix || '');
   const [telegramToken, setTelegramToken] = useState(emp.telegram_bot_token || '');
   const [telegramChatId, setTelegramChatId] = useState(emp.telegram_chat_id || '');
+  const telegramDirtyRef = useRef(false);
+  const lastEmpIdRef = useRef(emp.id);
 
   // Parâmetros operacionais / legado (configsExtras)
   const [driveUrl, setDriveUrl] = useState(extras?.driveUrl || '');
@@ -101,6 +109,11 @@ export function ConfigTab({
   const [backupAuto, setBackupAuto] = useState(Boolean(extras?.backupAuto));
 
   useEffect(() => {
+    const trocouUnidade = lastEmpIdRef.current !== emp.id;
+    lastEmpIdRef.current = emp.id;
+    if (trocouUnidade) {
+      telegramDirtyRef.current = false;
+    }
     setNome(emp.nome || '');
     setDonoNome(emp.dono_nome || '');
     setCnpj(emp.cnpj || '');
@@ -108,8 +121,10 @@ export function ConfigTab({
     setEndereco(emp.endereco || localStorage.getItem(`gn360_empresa_endereco_${emp.id}`) || '');
     setCidade(emp.cidade || '');
     setChavePix(emp.chave_pix || '');
-    setTelegramToken(emp.telegram_bot_token || '');
-    setTelegramChatId(emp.telegram_chat_id || '');
+    if (trocouUnidade || !telegramDirtyRef.current) {
+      setTelegramToken(emp.telegram_bot_token || '');
+      setTelegramChatId(emp.telegram_chat_id || '');
+    }
     setDriveUrl(extras?.driveUrl || '');
     setSpreadsheetUrl(extras?.spreadsheetUrl || '');
     setWebappUrl(extras?.webappUrl || '');
@@ -216,10 +231,15 @@ export function ConfigTab({
   async function handleDetectarChatId() {
     setBusy(true);
     try {
-      const res = await detectarChatIdTelegram(telegramToken);
+      const res = await detectarChatIdTelegram(telegramToken, () =>
+        obterUltimoChatTelegramEmpresa(sessao)
+      );
       if (res.ok && res.chatId) {
         setTelegramChatId(res.chatId);
-        onNotify(res.msg, 'success');
+        telegramDirtyRef.current = false;
+        const vinc = await vincularChatIdDonoAutomatico(sessao, res.chatId, telegramToken);
+        onNotify(vinc.ok ? `${res.msg} Vinculado ao Dono (Equipe).` : res.msg, 'success');
+        await onAtualizarDados();
       } else {
         onNotify(res.msg, 'warning');
       }
@@ -306,6 +326,7 @@ export function ConfigTab({
         }
       );
       onNotify(res.msg, res.ok ? 'success' : 'error');
+      if (res.ok) telegramDirtyRef.current = false;
       await onAtualizarDados();
     } finally {
       setBusy(false);
@@ -487,11 +508,28 @@ export function ConfigTab({
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
               <label className="field-label">Telegram Bot Token (Integrado)</label>
-              <input type="password" className="field-input" placeholder="123456:ABC..." value={telegramToken} onChange={(e) => setTelegramToken(e.target.value)} />
+              <input
+                type="password"
+                className="field-input"
+                placeholder="123456:ABC..."
+                value={telegramToken}
+                onChange={(e) => {
+                  telegramDirtyRef.current = true;
+                  setTelegramToken(e.target.value);
+                }}
+              />
             </div>
             <div>
               <label className="field-label">Telegram Chat ID do Dono</label>
-              <input className="field-input" placeholder="Ex: 528901234" value={telegramChatId} onChange={(e) => setTelegramChatId(e.target.value)} />
+              <input
+                className="field-input"
+                placeholder="Ex: 528901234"
+                value={telegramChatId}
+                onChange={(e) => {
+                  telegramDirtyRef.current = true;
+                  setTelegramChatId(e.target.value);
+                }}
+              />
             </div>
           </div>
 
@@ -527,6 +565,9 @@ export function ConfigTab({
               </button>
               <button type="button" className="btn btn-xs" disabled={busy} onClick={() => void handleAtivarBotPedidosTelegram()}>
                 Ativar Bot Delivery (Telegram)
+              </button>
+              <button type="button" className="btn btn-xs" onClick={handleTestarTelegram} disabled={busy}>
+                <Send size={12} color="#38bdf8" /> Testar Envio Telegram
               </button>
             </div>
             {qrTelegramDataUrl && (
@@ -866,9 +907,6 @@ export function ConfigTab({
               disabled={busy}
             >
               <RefreshCw size={14} /> 🔄 Sincronizar Planilha ↔ Supabase Agora
-            </button>
-            <button type="button" className="btn" onClick={handleTestarTelegram} disabled={busy}>
-              <Send size={14} color="#38bdf8" /> Testar Envio Telegram
             </button>
           </div>
         </form>

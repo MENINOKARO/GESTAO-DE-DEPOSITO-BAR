@@ -15,8 +15,10 @@ import {
   alternarStatusUsuario,
   criarUsuarioEquipe,
   editarUsuarioEquipe,
-  excluirUsuario
+  excluirUsuario,
+  obterUltimoChatTelegramEmpresa
 } from '../services/dataRepository';
+import { detectarChatIdTelegram } from '../services/telegramService';
 import { formatarTextoInicialMaiuscula } from '../utils/formatters';
 
 interface EquipeTabProps {
@@ -28,6 +30,29 @@ interface EquipeTabProps {
 
 export function EquipeTab({ sessao, usuarios, onNotify, onAtualizar }: EquipeTabProps) {
   const isDonoOuAdmin = sessao.usuario.perfil === 'DONO' || sessao.usuario.perfil === 'ADMIN';
+
+  async function handleDetectarTelegramMembro(destino: 'novo' | 'editar') {
+    setBusy(true);
+    try {
+      const tok = String(sessao.empresa.telegram_bot_token || '').trim();
+      const res = tok
+        ? await detectarChatIdTelegram(tok, () => obterUltimoChatTelegramEmpresa(sessao))
+        : await obterUltimoChatTelegramEmpresa(sessao).then((fb) =>
+            fb?.chatId
+              ? { ok: true, chatId: fb.chatId, nome: fb.nome, msg: `Chat ID ${fb.chatId} detectado!` }
+              : { ok: false, msg: 'Configure o Token do Bot Telegram em Configuração primeiro.' }
+          );
+      if (res.ok && res.chatId) {
+        if (destino === 'novo') setNovoTelegramId(res.chatId);
+        else setEditTelegramId(res.chatId);
+        onNotify(`${res.msg} Salve o colaborador para aplicar o perfil.`, 'success');
+      } else {
+        onNotify(res.msg, 'warning');
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
   const [busy, setBusy] = useState(false);
 
   // Painel expansível: + Novo Colaborador
@@ -320,11 +345,23 @@ export function EquipeTab({ sessao, usuarios, onNotify, onAtualizar }: EquipeTab
               </div>
               <div>
                 <label className="field-label">ID Telegram (Reconhecimento Bot)</label>
-                <input
-                  className="field-input"
-                  value={novoTelegramId}
-                  onChange={(e) => setNovoTelegramId(e.target.value)}
-                />
+                <div style={{ display: 'flex', gap: 6 }}>
+                  <input
+                    className="field-input"
+                    value={novoTelegramId}
+                    onChange={(e) => setNovoTelegramId(e.target.value)}
+                    placeholder="Ex: 528901234"
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-xs btn-success"
+                    disabled={busy}
+                    onClick={() => void handleDetectarTelegramMembro('novo')}
+                    title="Detectar último Chat ID que enviou /start ao bot"
+                  >
+                    Detectar
+                  </button>
+                </div>
               </div>
               <div>
                 <label className="field-label">WhatsApp / ID Zap (DDD + Número)</label>
@@ -539,11 +576,23 @@ export function EquipeTab({ sessao, usuarios, onNotify, onAtualizar }: EquipeTab
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <div>
                   <label className="field-label">ID Telegram (Bot)</label>
-                  <input
-                    className="field-input"
-                    value={editTelegramId}
-                    onChange={(e) => setEditTelegramId(e.target.value)}
-                  />
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <input
+                      className="field-input"
+                      value={editTelegramId}
+                      onChange={(e) => setEditTelegramId(e.target.value)}
+                      placeholder="Ex: 528901234"
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-xs btn-success"
+                      disabled={busy}
+                      onClick={() => void handleDetectarTelegramMembro('editar')}
+                      title="Detectar último Chat ID que enviou /start ao bot"
+                    >
+                      Detectar
+                    </button>
+                  </div>
                 </div>
                 <div>
                   <label className="field-label">WhatsApp / ID Zap</label>

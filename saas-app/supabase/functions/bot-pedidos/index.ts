@@ -173,7 +173,7 @@ Deno.serve(async (req) => {
 
     const [{ data: empresa }, { data: produtos }, { data: cfgRows }, { data: usuariosRows }] = await Promise.all([
       admin.from('empresas').select('*').eq('id', empresaId).maybeSingle(),
-      admin.from('produtos').select('*').eq('empresa_id', empresaId).order('nome'),
+      admin.from('produtos').select('id,nome,preco_venda,estoque_atual').eq('empresa_id', empresaId).order('nome'),
       admin
         .from('config')
         .select('chave,valor')
@@ -288,23 +288,40 @@ Deno.serve(async (req) => {
     const texto = entrada.texto;
     const upper = texto.toUpperCase();
 
+    if (canal === 'telegram' && entrada.chatId) {
+      void admin.from('config').upsert(
+        {
+          chave: `TG_ULTIMO_CHAT_${empresaId}`,
+          valor: JSON.stringify({ chatId: entrada.chatId, nome: entrada.nome, updatedAt: Date.now() }),
+          updated_at: new Date().toISOString()
+        },
+        { onConflict: 'chave' }
+      );
+    }
+
     // Reconhecimento de Usuário do Sistema (por Telegram ID ou WhatsApp ID)
     const numRemetente = entrada.telefone.replace(/\D/g, '');
-    const usuarioSistema = ((usuariosRows || []) as Array<{
+    const listaUsuarios = (usuariosRows || []) as Array<{
       id: string;
       username: string;
       nome: string;
       perfil: string;
       telegram_chat_id?: string;
-    }>).find((u) => {
+    }>;
+    let usuarioSistema = listaUsuarios.find((u) => {
       const extra = contatosUsrMap[u.id] || {};
       const tg = String(u.telegram_chat_id || extra.telegram_chat_id || '').trim();
       const zap = String(extra.whatsapp_id || '').replace(/\D/g, '').trim();
       if (canal === 'telegram') {
-        return (tg && tg === entrada.chatId) || (String(empresa.telegram_chat_id || '').trim() === entrada.chatId);
+        return Boolean(tg && tg === entrada.chatId);
       }
       return Boolean(zap && numRemetente && (numRemetente.endsWith(zap) || zap.endsWith(numRemetente)));
     });
+    if (!usuarioSistema && canal === 'telegram' && String(empresa.telegram_chat_id || '').trim() === entrada.chatId) {
+      usuarioSistema =
+        listaUsuarios.find((u) => String(u.perfil || '').toUpperCase() === 'DONO') ||
+        listaUsuarios[0];
+    }
 
     const salvarEstado = async (st: BotSessionState | null) => {
       if (!st) {
@@ -381,28 +398,94 @@ Deno.serve(async (req) => {
 
     // Menu Operacional do Sistema quando o remetente é Usuário cadastrado (não abre cardápio automático)
     const ehComandoCardapio = texto === '/cardapio' || upper === 'CARDAPIO' || upper === 'CARDÁPIO';
-    if (usuarioSistema && !state && !ehComandoCardapio) {
-      const [
-        { data: cmdsAbertas },
-        { data: delivPend }
-      ] = await Promise.all([
-        admin.from('comandas').select('id').eq('empresa_id', empresaId).eq('status', 'ABERTA'),
-        admin.from('delivery').select('id').eq('empresa_id', empresaId).in('status', ['PENDENTE', 'PREPARANDO', 'EM_ROTA'])
+    if (usuarioSistema && !ehComandoCardapio) {
+      if (state) void salvarEstado(null);
+      const perfilUsr = String(usuarioSistema.perfil || 'VENDEDOR').toUpperCase();
+      const ehDono = perfilUsr === 'DONO' || perfilUsr === 'ADMIN';
+      const ehGerente = perfilUsr === 'GERENTE' || perfilUsr === 'GERENCIAL';
+      const hojeYmd = new Date().toISOString().slice(0, 10);
+
+      if ((texto === '/vendas' || texto === '/caixa') && (ehDono || ehGerente)) {
+        const [{ data: vendasHoje }, { data: fluxoHoje }] = await Promise.all([
+          admin.from('vendas').select('total').eq('empresa_id', empresaId).gte('data_hora', `${hojeYmd}T00:00:00`),
+          admin.from('fluxo_caixa').select('tipo,valor').eq('empresa_id', empresaId).gte('data_hora', `${hojeYmd}T00:00:00`)
+        ]);
+        const totalVendas = (vendasHoje || []).reduce((acc, v: { total?: number }) => acc + (Number(v.total) || 0), 0);
+        const entradas = (fluxoHoje || [])
+          .filter((f: { tipo?: string }) => String(f.tipo || '').toUpperCase() === 'ENTRADA')
+          .reduce((acc, f: { valor?: number }) => acc + (Number(f.valor) || 0), 0);
+        const saidas = (fluxoHoje || [])
+          .filter((f: { tipo?: string }) => String(f.tipo || '').toUpperCase() === 'SAIDA')
+          .reduce((acc, f: { valor?: number }) => acc + (Number(f.valor) || 0), 0);
+        await responder(
+          `💰 *Resumo Financeiro Hoje — ${empresa.nome}*\n` +
+            `👤 ${usuarioSistema.nome} (${perfilUsr})\n\n` +
+            `• Vendas Hoje (${(vendasHoje || []).length}): *${fmtMoeda(totalVendas)}*\n` +
+            `• Entradas Caixa: *${fmtMoeda(entradas)}*\n` +
+            `• Saídas Caixa: *${fmtMoeda(saidas)}*\n` +
+            `• Saldo do Dia: *${fmtMoeda(entradas - saidas)}*`
+        );
+        return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+
+      if (texto === '/estoque') {
+        const baixos = catalogo.filter((p) => Number(p.estoque_atual) <= 5).slice(0, 15);
+        const linhas = baixos.length
+          ? baixos.map((p) => `• ${p.nome}: *${p.estoque_atual} un*`).join('\n')
+          : '✅ Nenhum produto com estoque crítico (<= 5 un).';
+        await responder(`📦 *Estoque Crítico — ${empresa.nome}*\n\n${linhas}`);
+        return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+
+      const [{ data: cmdsAbertas }, { data: delivPend }] = await Promise.all([
+        admin.from('comandas').select('id,cliente,total').eq('empresa_id', empresaId).eq('status', 'ABERTA'),
+        admin.from('delivery').select('id,cliente,status,total').eq('empresa_id', empresaId).in('status', ['PENDENTE', 'PREPARANDO', 'EM_ROTA'])
       ]);
+
+      if (texto === '/comandas') {
+        const lista = (cmdsAbertas || []).slice(0, 15).map((c: { cliente?: string; total?: number }) =>
+          `• ${c.cliente || 'Balcão'} — *${fmtMoeda(Number(c.total) || 0)}*`
+        );
+        await responder(
+          `🍺 *Comandas Abertas (${(cmdsAbertas || []).length}) — ${empresa.nome}*\n\n` +
+            (lista.length ? lista.join('\n') : 'Nenhuma comanda aberta no momento.')
+        );
+        return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+
+      if (texto === '/delivery') {
+        const lista = (delivPend || []).slice(0, 15).map((d: { cliente?: string; status?: string; total?: number }) =>
+          `• ${d.cliente || 'Cliente'} [${d.status}] — *${fmtMoeda(Number(d.total) || 0)}*`
+        );
+        await responder(
+          `🛵 *Deliveries Ativos (${(delivPend || []).length}) — ${empresa.nome}*\n\n` +
+            (lista.length ? lista.join('\n') : 'Nenhum delivery pendente no momento.')
+        );
+        return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+
       const criticos = catalogo.filter((p) => Number(p.estoque_atual) <= 5).length;
       const proxVal = catalogo.filter((p) => {
         if (!p.data_validade) return false;
         const ms = new Date(`${p.data_validade}T12:00:00`).getTime();
         return !Number.isNaN(ms) && Math.ceil((ms - Date.now()) / 86400000) <= 15;
       }).length;
+
+      const comandosPerfil = ehDono
+        ? '*/vendas* • */caixa* • */comandas* • */delivery* • */estoque*'
+        : ehGerente
+        ? '*/vendas* • */comandas* • */delivery* • */estoque*'
+        : '*/comandas* • */delivery* • */estoque*';
+
       await responder(
-        `👑 *Painel do Sistema — ${empresa.nome}*\n` +
-          `👤 *Usuário:* ${usuarioSistema.nome} (${usuarioSistema.perfil})\n\n` +
+        `${ehDono ? '👑' : ehGerente ? '🛡️' : '🧑‍💼'} *Painel da Empresa — ${empresa.nome}*\n` +
+          `👤 *Usuário:* ${usuarioSistema.nome} (*${perfilUsr}*)\n\n` +
           `➡️ 🍺 *Comandas Abertas:* ${(cmdsAbertas || []).length}\n` +
           `➡️ 🛵 *Deliveries Ativos:* ${(delivPend || []).length}\n` +
           `➡️ 🚨 *Produtos Estoque Baixo:* ${criticos}\n` +
           (proxVal > 0 ? `➡️ ⏳ *Validade Próxima (<=15d):* ${proxVal}\n` : '') +
-          `\nPara testar o atendimento de cliente, digite */cardapio*.`
+          `\n📌 *Comandos do seu perfil:* ${comandosPerfil}\n` +
+          `_Para testar o fluxo de cliente, digite /cardapio._`
       );
       return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }

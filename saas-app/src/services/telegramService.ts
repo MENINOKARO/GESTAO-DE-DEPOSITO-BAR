@@ -82,7 +82,8 @@ export async function obterInfoBotTelegram(
 }
 
 export async function detectarChatIdTelegram(
-  botToken: string
+  botToken: string,
+  fallbackWebhookFn?: () => Promise<{ chatId?: string; nome?: string } | null>
 ): Promise<{ ok: boolean; chatId?: string; nome?: string; msg: string }> {
   const token = String(botToken || '').trim();
   if (!token) return { ok: false, msg: 'Informe o Token do Bot Telegram primeiro.' };
@@ -99,23 +100,45 @@ export async function detectarChatIdTelegram(
       description?: string;
     } | null;
 
-    if (!resp.ok || !data?.ok) {
-      return { ok: false, msg: data?.description || 'Não foi possível consultar atualizações do Bot.' };
+    if (resp.ok && data?.ok) {
+      const lista = Array.isArray(data.result) ? data.result : [];
+      for (let i = lista.length - 1; i >= 0; i--) {
+        const chat = lista[i]?.message?.chat;
+        if (chat?.id !== undefined && chat?.id !== null) {
+          const chatId = String(chat.id);
+          const nome = chat.title || chat.first_name || chat.username || chatId;
+          return {
+            ok: true,
+            chatId,
+            nome,
+            msg: `Chat ID ${chatId} (${nome}) detectado automaticamente!`
+          };
+        }
+      }
     }
 
-    const lista = Array.isArray(data.result) ? data.result : [];
-    for (let i = lista.length - 1; i >= 0; i--) {
-      const chat = lista[i]?.message?.chat;
-      if (chat?.id !== undefined && chat?.id !== null) {
-        const chatId = String(chat.id);
-        const nome = chat.title || chat.first_name || chat.username || chatId;
+    // Fallback quando o Webhook (bot-pedidos) está ativo (Telegram retorna 409 Conflict para getUpdates)
+    if (fallbackWebhookFn) {
+      const fb = await fallbackWebhookFn().catch(() => null);
+      if (fb?.chatId) {
+        const nome = fb.nome || fb.chatId;
         return {
           ok: true,
-          chatId,
+          chatId: String(fb.chatId),
           nome,
-          msg: `Chat ID ${chatId} (${nome}) detectado automaticamente!`
+          msg: `Chat ID ${fb.chatId} (${nome}) detectado via Webhook do Bot!`
         };
       }
+    }
+
+    if (!resp.ok || !data?.ok) {
+      return {
+        ok: false,
+        msg:
+          resp.status === 409
+            ? 'Bot já está com Webhook ativo. Abra o bot no Telegram, envie "/start" ou "Oi" e clique em Detectar ID novamente.'
+            : data?.description || 'Não foi possível consultar atualizações do Bot.'
+      };
     }
 
     return {
@@ -123,6 +146,18 @@ export async function detectarChatIdTelegram(
       msg: 'Nenhuma mensagem encontrada ainda. Leia o QR Code (ou abra o Bot), aperte "Começar" e clique novamente.'
     };
   } catch {
+    if (fallbackWebhookFn) {
+      const fb = await fallbackWebhookFn().catch(() => null);
+      if (fb?.chatId) {
+        const nome = fb.nome || fb.chatId;
+        return {
+          ok: true,
+          chatId: String(fb.chatId),
+          nome,
+          msg: `Chat ID ${fb.chatId} (${nome}) detectado via Webhook do Bot!`
+        };
+      }
+    }
     return { ok: false, msg: 'Erro de rede ao consultar api.telegram.org.' };
   }
 }

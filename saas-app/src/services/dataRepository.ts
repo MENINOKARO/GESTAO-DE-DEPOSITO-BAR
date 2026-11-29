@@ -5996,6 +5996,97 @@ export async function obterCreditosIndicacaoMapa(): Promise<Record<string, numbe
   return ledger.creditos_por_empresa || {};
 }
 
+export async function obterUltimoChatTelegramEmpresa(
+  sessao: SessaoAtiva
+): Promise<{ chatId?: string; nome?: string } | null> {
+  const empId = sessao.unidadeAtivaId;
+  const client = getTenantSupabaseClient(sessao);
+  const res = await lerChaveConfigSaas<{ chatId?: string; nome?: string } | null>(
+    client,
+    `TG_ULTIMO_CHAT_${empId}`,
+    `tg_ultimo_chat_${empId}`,
+    null
+  );
+  return res?.chatId ? res : null;
+}
+
+export async function vincularChatIdDonoAutomatico(
+  sessao: SessaoAtiva,
+  chatId: string,
+  botToken?: string
+): Promise<{ ok: boolean; msg: string }> {
+  const empId = sessao.unidadeAtivaId;
+  const chatLimpo = String(chatId || '').trim();
+  const tokLimpo = String(botToken || '').trim();
+  if (!chatLimpo) return { ok: false, msg: 'Chat ID inválido.' };
+
+  const client = getTenantSupabaseClient(sessao);
+  const agoraIso = new Date().toISOString();
+
+  if (client) {
+    const patchEmp: Record<string, unknown> = {
+      telegram_chat_id: chatLimpo,
+      updated_at: agoraIso
+    };
+    if (tokLimpo) patchEmp.telegram_bot_token = tokLimpo;
+    await client.from('empresas').update(patchEmp).eq('id', empId);
+
+    const cfgRows: Array<{ chave: string; valor: string; updated_at: string }> = [
+      { chave: 'TELEGRAM_DONO_CHAT_ID', valor: chatLimpo, updated_at: agoraIso }
+    ];
+    if (tokLimpo) {
+      cfgRows.push({ chave: 'TELEGRAM_BOT_TOKEN', valor: tokLimpo, updated_at: agoraIso });
+    }
+    await client.from('config').upsert(cfgRows, { onConflict: 'chave' });
+
+    // Vincula também ao usuário DONO (e garante que seja reconhecido como equipe, não cliente)
+    const { data: usrs } = await client
+      .from('usuarios')
+      .select('id,perfil')
+      .eq('empresa_id', empId)
+      .eq('ativo', true);
+    const dono =
+      (usrs || []).find((u: { id: string; perfil?: string }) => String(u.perfil || '').toUpperCase() === 'DONO') ||
+      (usrs || []).find((u: { id: string }) => u.id === sessao.usuario.id);
+
+    if (dono?.id) {
+      try {
+        await client.from('usuarios').update({ telegram_chat_id: chatLimpo }).eq('id', dono.id);
+      } catch {
+        // coluna opcional pode não existir em bancos antigos; salva em USUARIOS_CONTATOS abaixo
+      }
+      const keyUsr = `USUARIOS_CONTATOS_${empId.toUpperCase()}`;
+      const mapa = await lerChaveConfigSaas<Record<string, { telegram_chat_id?: string; whatsapp_id?: string }>>(
+        client,
+        keyUsr,
+        `gn360_${keyUsr.toLowerCase()}`,
+        {}
+      );
+      mapa[dono.id] = { ...(mapa[dono.id] || {}), telegram_chat_id: chatLimpo };
+      await gravarChaveConfigSaas(client, keyUsr, `gn360_${keyUsr.toLowerCase()}`, mapa);
+    }
+  }
+
+  const db = loadLocalDb();
+  const empLocal = db.empresas.find((e) => e.id === empId);
+  if (empLocal) {
+    empLocal.telegram_chat_id = chatLimpo;
+    if (tokLimpo) empLocal.telegram_bot_token = tokLimpo;
+  }
+  const donoLocal =
+    db.usuarios.find((u) => u.empresa_id === empId && String(u.perfil || '').toUpperCase() === 'DONO') ||
+    db.usuarios.find((u) => u.id === sessao.usuario.id);
+  if (donoLocal) {
+    donoLocal.telegram_chat_id = chatLimpo;
+  }
+  saveLocalDb(db);
+
+  return {
+    ok: true,
+    msg: `Chat ID ${chatLimpo} vinculado ao Dono (Equipe) e salvo no banco!`
+  };
+}
+
 async function notificarAdminSaasTelegram(cfg: ConfigMasterSaas, mensagem: string): Promise<void> {
   const tok = String(cfg.telegram_bot_token_admin || '').trim();
   const chatId = String(cfg.telegram_chat_id_admin || '').trim();
