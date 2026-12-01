@@ -5,6 +5,7 @@ import {
   Calendar,
   CheckCircle2,
   ClipboardList,
+  Clock,
   Cloud,
   CloudUpload,
   ExternalLink,
@@ -512,6 +513,21 @@ export function CentralOperacionalTab({
               subtitulo: `${snapshot.produtos.length} itens • ${snapshot.kpis.produtosBaixoEstoque} críticos`,
               keywords: 'estoque produtos margem lucro preco',
               icone: <Package size={20} color="#fbbf24" />,
+              onClick: () => onIrAba('estoque')
+            },
+            {
+              id: 'validades-estoque',
+              titulo: 'Validades de Produtos',
+              subtitulo: (() => {
+                const comVal = snapshot.produtos.filter((p) => Boolean(p.data_validade));
+                const vencendo = comVal.filter((p) => {
+                  const ms = new Date(`${p.data_validade}T12:00:00`).getTime();
+                  return !Number.isNaN(ms) && Math.ceil((ms - Date.now()) / 86400000) <= 15;
+                }).length;
+                return `${comVal.length} com validade • ${vencendo} vencendo/vencidos`;
+              })(),
+              keywords: 'validade vencimento lote produtos estoque',
+              icone: <Clock size={20} color="#f87171" />,
               onClick: () => onIrAba('estoque')
             }
           ]

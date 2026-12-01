@@ -18,6 +18,7 @@ import type {
   ItemCarrinho,
   LogAuditoria,
   MasterSaasSnapshot,
+  Motoboy,
   MovimentoCaixa,
   PainelSnapshot,
   PerfilUsuario,
@@ -36,6 +37,7 @@ import {
   formatarDataHoraBr,
   formatarMoeda,
   formatarPadraoEscrita,
+  formatarTextoInicialMaiuscula,
   gerarId,
   obterSubpastaMesAtual,
   obterSubpastaMesDeYmd,
@@ -73,7 +75,9 @@ function carregarConfigsExtrasLocal(empresaId: string): ConfigsSistemaExtras {
     webappUrl: empresaId === 'EMP-MATRIZ-DEFAULT' ? DEFAULT_GAS_WEBAPP_URL : '',
     autoRefresh: true,
     intervaloRefreshMin: 5,
-    backupAuto: true
+    backupAuto: true,
+    taxaDeliveryPadrao: 0,
+    logoUrl: ''
   };
   try {
     const raw = localStorage.getItem(CONFIG_EXTRAS_PREFIX + empresaId);
@@ -1161,6 +1165,7 @@ function montarSnapshotLocal(
     },
     produtos,
     vendas,
+    motoboys: lerJsonLocalStorage<Motoboy[]>(`gn360_motoboys_${empresa.id}`, []),
     comandas,
     delivery,
     caixa,
@@ -1285,7 +1290,18 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
       backupAuto:
         ehMatriz && cfgMap.BACKUP_AUTO !== undefined
           ? cfgMap.BACKUP_AUTO.toUpperCase() === 'SIM'
-          : extrasLocal.backupAuto
+          : extrasLocal.backupAuto,
+      taxaDeliveryPadrao: Number(
+        cfgMap[`TAXA_DELIVERY_PADRAO_${empId.toUpperCase()}`] ??
+          (ehMatriz ? cfgMap.TAXA_DELIVERY_PADRAO : undefined) ??
+          extrasLocal.taxaDeliveryPadrao ??
+          0
+      ) || 0,
+      logoUrl:
+        cfgMap[`EMPRESA_LOGO_${empId.toUpperCase()}`] ||
+        (ehMatriz ? cfgMap.LOGO_EMPRESA : '') ||
+        extrasLocal.logoUrl ||
+        ''
     };
     registrarWebappUrlEmpresa(empId, configsExtras.webappUrl);
 
@@ -1342,6 +1358,17 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
         `gn360_usr_contatos_${empId}`,
         {}
       );
+    }
+
+    if (cfgMap[`MOTOBOYS_${empId.toUpperCase()}`]) {
+      try {
+        const mbParsed = JSON.parse(cfgMap[`MOTOBOYS_${empId.toUpperCase()}`]) as Motoboy[];
+        if (Array.isArray(mbParsed)) {
+          gravarJsonLocalStorage(`gn360_motoboys_${empId}`, mbParsed);
+        }
+      } catch {
+        // ignore
+      }
     }
 
     const produtosMesclados = ((prodRes.data || []) as Produto[]).map((p) => ({
@@ -3252,6 +3279,32 @@ export async function salvarConfiguracoesEmpresa(
       .eq('id', empId);
     if (error) return { ok: false, msg: error.message };
 
+    if (extras && (extras.taxaDeliveryPadrao !== undefined || extras.logoUrl !== undefined)) {
+      try {
+        const agoraIsoEmp = new Date().toISOString();
+        const rowsEmpCfg: Array<{ chave: string; valor: string; updated_at: string }> = [];
+        if (extras.taxaDeliveryPadrao !== undefined) {
+          rowsEmpCfg.push({
+            chave: `TAXA_DELIVERY_PADRAO_${empId.toUpperCase()}`,
+            valor: String(Number(extras.taxaDeliveryPadrao) || 0),
+            updated_at: agoraIsoEmp
+          });
+        }
+        if (extras.logoUrl !== undefined) {
+          rowsEmpCfg.push({
+            chave: `EMPRESA_LOGO_${empId.toUpperCase()}`,
+            valor: String(extras.logoUrl || ''),
+            updated_at: agoraIsoEmp
+          });
+        }
+        if (rowsEmpCfg.length > 0) {
+          await client.from('config').upsert(rowsEmpCfg, { onConflict: 'chave' });
+        }
+      } catch {
+        // non-blocking
+      }
+    }
+
     if (empId === 'EMP-MATRIZ-DEFAULT' || sessao.empresa.tipo === 'MATRIZ') {
       try {
         const agoraIso = new Date().toISOString();
@@ -3265,6 +3318,20 @@ export async function salvarConfiguracoesEmpresa(
           { chave: 'TELEGRAM_BOT_TOKEN', valor: String(dados.telegram_bot_token || ''), updated_at: agoraIso },
           { chave: 'TELEGRAM_DONO_CHAT_ID', valor: String(dados.telegram_chat_id || ''), updated_at: agoraIso }
         ];
+        if (extras?.taxaDeliveryPadrao !== undefined) {
+          rowsCfg.push({
+            chave: 'TAXA_DELIVERY_PADRAO',
+            valor: String(Number(extras.taxaDeliveryPadrao) || 0),
+            updated_at: agoraIso
+          });
+        }
+        if (extras?.logoUrl !== undefined) {
+          rowsCfg.push({
+            chave: 'LOGO_EMPRESA',
+            valor: String(extras.logoUrl || ''),
+            updated_at: agoraIso
+          });
+        }
         if (extras) {
           if (extras.driveUrl !== undefined) {
             rowsCfg.push({ chave: 'DRIVE_URL', valor: extras.driveUrl, updated_at: agoraIso });
@@ -4453,7 +4520,6 @@ export async function atualizarStatusDelivery(
       }
 
       const taxa = Number(pedido.taxa_entrega) || 0;
-      const ehDinheiro = String(pedido.forma_pagamento || '').trim().toLowerCase() === 'dinheiro';
 
       if (pedido.forma_pagamento === 'Fiado') {
         const idCrDel = await gerarProximoIdContasReceber(client, empId);
@@ -4478,26 +4544,19 @@ export async function atualizarStatusDelivery(
           );
         }
       } else {
-        const valorCaixa = ehDinheiro && taxa > 0
-          ? Number(Math.max(0, (Number(pedido.total) || 0) - taxa).toFixed(2))
-          : Number(pedido.total) || 0;
-        const descCaixa = ehDinheiro && taxa > 0
-          ? `Delivery ${pedido.pedido} (${pedido.cliente}) • Sem taxa (${formatarMoeda(taxa)} retida pelo motoboy)`
-          : `Delivery ${pedido.pedido} (${pedido.cliente})`;
-
         await client.from('caixa').insert({
           id: gerarId('CX'),
           empresa_id: empId,
           data_hora: agora,
           tipo: 'ENTRADA',
-          valor: valorCaixa,
+          valor: Number(pedido.total) || 0,
           forma_pagamento: pedido.forma_pagamento,
-          descricao: descCaixa,
+          descricao: `Delivery ${pedido.pedido} (${pedido.cliente})`,
           operador: sessao.usuario.username,
           origem: 'Delivery'
         });
 
-        if (!ehDinheiro && taxa > 0) {
+        if (taxa > 0) {
           await registrarOuAcumularTaxaEntregaMotoboy(
             client,
             empId,
@@ -4571,24 +4630,29 @@ export async function atualizarStatusDelivery(
         );
       }
     } else {
-      const valorCaixaLocal = ehDinheiroLocal && taxaLocal > 0
-        ? Number(Math.max(0, (Number(alvo.total) || 0) - taxaLocal).toFixed(2))
-        : Number(alvo.total) || 0;
-      const descCaixaLocal = ehDinheiroLocal && taxaLocal > 0
-        ? `Delivery ${alvo.pedido} (${alvo.cliente}) • Sem taxa (${formatarMoeda(taxaLocal)} retida pelo motoboy)`
-        : `Delivery ${alvo.pedido} (${alvo.cliente})`;
-
       db.caixa.unshift({
         id: gerarId('CX'),
         empresa_id: empId,
         data_hora: agora,
         tipo: 'ENTRADA',
-        valor: valorCaixaLocal,
+        valor: Number(alvo.total) || 0,
         forma_pagamento: alvo.forma_pagamento,
-        descricao: descCaixaLocal,
+        descricao: `Delivery ${alvo.pedido} (${alvo.cliente})`,
         operador: sessao.usuario.username,
         origem: 'Delivery'
       });
+
+      if (taxaLocal > 0) {
+        await registrarOuAcumularTaxaEntregaMotoboy(
+          null,
+          empId,
+          entregadorFinal,
+          alvo.pedido,
+          taxaLocal,
+          agora,
+          db
+        );
+      }
 
       if (!ehDinheiroLocal && taxaLocal > 0) {
         await registrarOuAcumularTaxaEntregaMotoboy(
@@ -4727,17 +4791,20 @@ export async function registrarConferenciaCaixa(
       });
       if (error) return { ok: false, msg: error.message };
       if (empAlvo.telegram_bot_token && empAlvo.telegram_chat_id) {
-        const avisoNf = await obterTextoPendenciaNfTelegram(clientConf, empId);
+        const eletronicos = previa.porFormaPagamento
+          .filter((f) => !f.forma.toUpperCase().includes('DINHEIRO'))
+          .map((f) => `${f.forma}: ${formatarMoeda(f.valor)}`)
+          .join(' | ');
         void enviarMensagemTelegram(
           empAlvo,
-          `🧮 <b>Conferência de Caixa — ${empAlvo.nome}</b>\n` +
+          `🧮 <b>Conferência de Caixa (Turno/Gaveta) — ${empAlvo.nome}</b>\n` +
             `Operador: <b>${sessao.usuario.nome}</b>\n` +
-            `Entradas: ${formatarMoeda(previa.entradasHoje)} | Saídas: ${formatarMoeda(previa.saidasHoje)}\n` +
-            `Saldo Sistema: ${formatarMoeda(previa.saldoSistema)}\n` +
+            `Dinheiro Entradas: ${formatarMoeda(previa.entradasDinheiroHoje)} | Saídas Dinheiro: ${formatarMoeda(previa.saidasDinheiroHoje)}\n` +
+            `Saldo Esperado (${modoComparacao === 'DINHEIRO_GAVETA' ? 'Gaveta Dinheiro' : 'Geral'}): <b>${formatarMoeda(baseEsperada)}</b>\n` +
             `Contado na Gaveta: <b>${formatarMoeda(saldoFisicoContado)}</b>\n` +
             `Diferença: <b>${formatarMoeda(dif)}</b>` +
-            (observacao ? `\nObs: ${observacao}` : '') +
-            avisoNf
+            (eletronicos ? `\n💳 Receb. Eletrônicos Turno: ${eletronicos}` : '') +
+            (observacao ? `\nObs: ${observacao}` : '')
         );
       }
       notificarPlanilhaPosMutacao(sessao);
@@ -6247,6 +6314,290 @@ export async function vincularChatIdDonoAutomatico(
     ok: true,
     msg: `Chat ID ${chatLimpo} vinculado ao Dono (Equipe) e salvo no banco!`
   };
+}
+
+export async function listarMotoboysEmpresa(sessao: SessaoAtiva): Promise<Motoboy[]> {
+  const empId = sessao.unidadeAtivaId;
+  const client = getTenantSupabaseClient(sessao);
+  const key = `MOTOBOYS_${empId.toUpperCase()}`;
+  const localKey = `gn360_motoboys_${empId}`;
+  const lista = await lerChaveConfigSaas<Motoboy[]>(client, key, localKey, []);
+  return Array.isArray(lista) ? lista : [];
+}
+
+export async function salvarMotoboyEmpresa(
+  sessao: SessaoAtiva,
+  dados: Omit<Motoboy, 'id' | 'empresa_id'> & { id?: string }
+): Promise<{ ok: boolean; msg: string; motoboys: Motoboy[] }> {
+  const empId = sessao.unidadeAtivaId;
+  const atual = await listarMotoboysEmpresa(sessao);
+  let maxNum = 0;
+  for (const m of atual) {
+    const match = String(m.id || '').match(/^MOT-0*(\d+)$/i);
+    if (match) {
+      const n = parseInt(match[1], 10);
+      if (n > maxNum) maxNum = n;
+    }
+  }
+  const idFinal = dados.id?.trim() || `MOT-${String(maxNum + 1).padStart(4, '0')}`;
+  const item: Motoboy = {
+    id: idFinal,
+    empresa_id: empId,
+    nome: formatarTextoInicialMaiuscula(dados.nome || ''),
+    apelido: formatarTextoInicialMaiuscula(dados.apelido || ''),
+    veiculo: formatarTextoInicialMaiuscula(dados.veiculo || ''),
+    placa: String(dados.placa || '').trim().toUpperCase(),
+    telefone: String(dados.telefone || '').trim(),
+    ativo: dados.ativo !== false
+  };
+  const novaLista = atual.some((m) => m.id === idFinal)
+    ? atual.map((m) => (m.id === idFinal ? item : m))
+    : [...atual, item];
+
+  const client = getTenantSupabaseClient(sessao);
+  await gravarChaveConfigSaas(client, `MOTOBOYS_${empId.toUpperCase()}`, `gn360_motoboys_${empId}`, novaLista);
+  notificarPlanilhaPosMutacao(sessao);
+  return { ok: true, msg: `Motoboy ${item.apelido || item.nome} (${item.id}) salvo!`, motoboys: novaLista };
+}
+
+export async function excluirMotoboyEmpresa(
+  sessao: SessaoAtiva,
+  motoboyId: string
+): Promise<{ ok: boolean; msg: string; motoboys: Motoboy[] }> {
+  const empId = sessao.unidadeAtivaId;
+  const atual = await listarMotoboysEmpresa(sessao);
+  const novaLista = atual.filter((m) => m.id !== motoboyId);
+  const client = getTenantSupabaseClient(sessao);
+  await gravarChaveConfigSaas(client, `MOTOBOYS_${empId.toUpperCase()}`, `gn360_motoboys_${empId}`, novaLista);
+  notificarPlanilhaPosMutacao(sessao);
+  return { ok: true, msg: 'Motoboy removido!', motoboys: novaLista };
+}
+
+export async function notificarMotoboyDespachoWhatsApp(
+  empresa: Pick<Empresa, 'id' | 'nome'>,
+  motoboy: Pick<Motoboy, 'nome' | 'apelido' | 'telefone'>,
+  pedido: DeliveryPedido
+): Promise<{ ok: boolean; viaApi: boolean; waUrl?: string }> {
+  const digits = String(motoboy.telefone || '').replace(/\D/g, '');
+  if (digits.length < 10) return { ok: false, viaApi: false };
+  const numero = digits.startsWith('55') ? digits : `55${digits}`;
+
+  const obsTxt = String(pedido.observacoes || '');
+  const matchMaps = obsTxt.match(/https?:\/\/(?:maps\.google\.com|www\.google\.com\/maps|maps\.app\.goo\.gl)\S+/i);
+  const linkMaps = matchMaps?.[0]
+    ? matchMaps[0]
+    : pedido.endereco
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(pedido.endereco)}`
+    : '';
+
+  const itensTxt = (pedido.itens || [])
+    .map((it) => `• ${it.quantidade}x ${it.produto_nome}`)
+    .join('\n');
+
+  const msg =
+    `🛵 *NOVA ENTREGA DESIGNADA — ${empresa.nome}*\n` +
+    `Motoboy: *${motoboy.apelido || motoboy.nome}*\n` +
+    `Pedido: *#${pedido.pedido || pedido.id}*\n` +
+    `👤 Cliente: *${pedido.cliente}*\n` +
+    `📞 Tel: ${pedido.telefone || '-'}\n` +
+    `📍 Endereço: *${pedido.endereco || '-'}*\n` +
+    (linkMaps ? `🗺️ Localização: ${linkMaps}\n` : '') +
+    `\n*Itens:*\n${itensTxt || '• Ver pedido no painel'}\n` +
+    `\n💳 Pagamento: *${pedido.forma_pagamento}* | Total: *${formatarMoeda(Number(pedido.total) || 0)}*\n` +
+    `💵 Sua Taxa: *${formatarMoeda(Number(pedido.taxa_entrega) || 0)}*`;
+
+  const evoUrl = String(localStorage.getItem(`gn360_evo_url_${empresa.id}`) || '').trim();
+  const evoInst = String(localStorage.getItem(`gn360_evo_inst_${empresa.id}`) || '').trim();
+  const evoKey = String(localStorage.getItem(`gn360_evo_key_${empresa.id}`) || '').trim();
+
+  if (evoUrl && evoInst && evoKey) {
+    try {
+      const resp = await fetch(
+        `${evoUrl.replace(/\/+$/, '')}/message/sendText/${encodeURIComponent(evoInst)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', apikey: evoKey },
+          body: JSON.stringify({ number: numero, text: msg })
+        }
+      );
+      if (resp.ok) return { ok: true, viaApi: true };
+    } catch {
+      // fallback waUrl
+    }
+  }
+  const waUrl = `https://wa.me/${numero}?text=${encodeURIComponent(msg)}`;
+  return { ok: true, viaApi: false, waUrl };
+}
+
+export interface PixComprovanteInfo {
+  status: 'AGUARDANDO_COMPROVANTE' | 'PENDENTE_CONFIRMACAO' | 'APROVADO' | 'RECUSADO';
+  comprovante?: string;
+  recebido_em?: string;
+  canal?: string;
+  chatId?: string;
+  pedido?: string;
+  valor?: number;
+}
+
+export async function obterMapaComprovantesPixDelivery(
+  sessao: SessaoAtiva
+): Promise<Record<string, PixComprovanteInfo>> {
+  const empId = sessao.unidadeAtivaId;
+  const client = getTenantSupabaseClient(sessao);
+  const key = `DELIVERY_PIX_COMPROVANTES_${empId.toUpperCase()}`;
+  return lerChaveConfigSaas<Record<string, PixComprovanteInfo>>(
+    client,
+    key,
+    `gn360_del_pix_${empId}`,
+    {}
+  );
+}
+
+async function enviarMensagemCanalPedido(
+  sessao: SessaoAtiva,
+  pedido: DeliveryPedido,
+  texto: string
+): Promise<{ ok: boolean; viaApi: boolean; waUrl?: string }> {
+  const empId = sessao.unidadeAtivaId;
+  const client = getTenantSupabaseClient(sessao);
+  let canal = '';
+  let chatId = '';
+  if (client) {
+    try {
+      const { data } = await client
+        .from('config')
+        .select('valor')
+        .eq('chave', `DELIVERY_ORIGEM_${pedido.id}`)
+        .maybeSingle();
+      if (data && (data as { valor?: string }).valor) {
+        const parsed = JSON.parse(String((data as { valor: string }).valor)) as {
+          canal?: string;
+          chatId?: string;
+        };
+        canal = String(parsed.canal || '');
+        chatId = String(parsed.chatId || '');
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  if (canal === 'telegram' && chatId && sessao.empresa.telegram_bot_token) {
+    await enviarMensagemTelegram(
+      { telegram_bot_token: sessao.empresa.telegram_bot_token, telegram_chat_id: chatId },
+      texto.replace(/\*([^*]+)\*/g, '<b>$1</b>')
+    );
+    return { ok: true, viaApi: true };
+  }
+
+  const digits = String(pedido.telefone || chatId || '').replace(/\D/g, '');
+  if (digits.length >= 10) {
+    const numero = digits.startsWith('55') ? digits : `55${digits}`;
+    const evoUrl = String(localStorage.getItem(`gn360_evo_url_${empId}`) || '').trim();
+    const evoInst = String(localStorage.getItem(`gn360_evo_inst_${empId}`) || '').trim();
+    const evoKey = String(localStorage.getItem(`gn360_evo_key_${empId}`) || '').trim();
+    if (evoUrl && evoInst && evoKey) {
+      try {
+        const r = await fetch(
+          `${evoUrl.replace(/\/+$/, '')}/message/sendText/${encodeURIComponent(evoInst)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', apikey: evoKey },
+            body: JSON.stringify({ number: numero, text: texto })
+          }
+        );
+        if (r.ok) return { ok: true, viaApi: true };
+      } catch {
+        // fallback waUrl
+      }
+    }
+    return { ok: true, viaApi: false, waUrl: `https://wa.me/${numero}?text=${encodeURIComponent(texto)}` };
+  }
+  return { ok: false, viaApi: false };
+}
+
+export async function aprovarOuRecusarPixDelivery(
+  sessao: SessaoAtiva,
+  pedido: DeliveryPedido,
+  aprovar: boolean,
+  extratoTexto?: string
+): Promise<{ ok: boolean; msg: string; waUrl?: string }> {
+  const empId = sessao.unidadeAtivaId;
+  const client = getTenantSupabaseClient(sessao);
+  const key = `DELIVERY_PIX_COMPROVANTES_${empId.toUpperCase()}`;
+  const mapa = await obterMapaComprovantesPixDelivery(sessao);
+  mapa[pedido.id] = {
+    ...(mapa[pedido.id] || {}),
+    status: aprovar ? 'APROVADO' : 'RECUSADO',
+    pedido: pedido.pedido,
+    valor: pedido.total
+  };
+  await gravarChaveConfigSaas(client, key, `gn360_del_pix_${empId}`, mapa);
+
+  if (aprovar && pedido.status === 'PENDENTE') {
+    await atualizarStatusDelivery(sessao, pedido, 'PREPARANDO', pedido.entregador);
+  }
+
+  const msgCliente = aprovar
+    ? `✅ *Pagamento PIX confirmado!*\nSeu pedido #${pedido.pedido} foi aprovado e já está em preparo.\n\n${extratoTexto || ''}`.trim()
+    : `❌ *Comprovante PIX não validado* para o pedido #${pedido.pedido}.\nPor favor, verifique e envie novamente o comprovante válido.`;
+  const envio = await enviarMensagemCanalPedido(sessao, pedido, msgCliente);
+  notificarPlanilhaPosMutacao(sessao);
+
+  return {
+    ok: true,
+    waUrl: envio.waUrl,
+    msg: aprovar
+      ? `PIX do pedido #${pedido.pedido} aprovado e cliente notificado!`
+      : `PIX do pedido #${pedido.pedido} recusado e cliente avisado.`
+  };
+}
+
+export async function enviarLembretePixDelivery(
+  sessao: SessaoAtiva,
+  pedido: DeliveryPedido
+): Promise<{ ok: boolean; msg: string; waUrl?: string }> {
+  const texto =
+    `⏰ *Lembrete de Pagamento PIX — ${sessao.empresa.nome}*\n` +
+    `Olá, ${pedido.cliente}! Seu pedido *#${pedido.pedido}* no valor de *${formatarMoeda(pedido.total)}* está aguardando o envio do comprovante PIX.\n` +
+    (sessao.empresa.chave_pix ? `🔑 Chave PIX: ${sessao.empresa.chave_pix}\n` : '') +
+    `Envie o comprovante por aqui para liberarmos seu pedido!`;
+  const envio = await enviarMensagemCanalPedido(sessao, pedido, texto);
+  if (!envio.ok && !envio.waUrl) {
+    return { ok: false, msg: 'Cliente sem telefone ou Telegram vinculado para lembrete.' };
+  }
+  return {
+    ok: true,
+    waUrl: envio.waUrl,
+    msg: envio.viaApi
+      ? `Lembrete de PIX enviado automaticamente para ${pedido.cliente}!`
+      : `Abrindo WhatsApp para enviar lembrete PIX a ${pedido.cliente}.`
+  };
+}
+
+export interface AvaliacaoAtendimento {
+  id: string;
+  cliente_id?: string;
+  cliente_nome: string;
+  telefone?: string;
+  nota: number;
+  canal: string;
+  data_hora: string;
+}
+
+export async function obterAvaliacoesAtendimentoEmpresa(
+  sessao: SessaoAtiva
+): Promise<AvaliacaoAtendimento[]> {
+  const empId = sessao.unidadeAtivaId;
+  const client = getTenantSupabaseClient(sessao);
+  const key = `AVALIACOES_ATENDIMENTO_${empId.toUpperCase()}`;
+  const lista = await lerChaveConfigSaas<AvaliacaoAtendimento[]>(
+    client,
+    key,
+    `gn360_avaliacoes_${empId}`,
+    []
+  );
+  return Array.isArray(lista) ? lista : [];
 }
 
 async function notificarAdminSaasTelegram(cfg: ConfigMasterSaas, mensagem: string): Promise<void> {

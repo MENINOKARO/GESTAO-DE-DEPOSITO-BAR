@@ -892,6 +892,8 @@ export function montarTextoExtratoCliente(
     titulo: string;
     pedido: string;
     cliente: string;
+    telefoneCliente?: string;
+    enderecoCliente?: string;
     itens: Array<{ produto_nome: string; quantidade: number; subtotal: number }>;
     subtotal?: number;
     taxaExtra?: number;
@@ -899,33 +901,39 @@ export function montarTextoExtratoCliente(
     total: number;
     formaPagamento: string;
   },
-  empresa: Pick<Empresa, 'id' | 'nome'> & Partial<Pick<Empresa, 'telefone' | 'endereco' | 'cidade' | 'chave_pix'>>
+  empresa: Pick<Empresa, 'id' | 'nome'> & Partial<Pick<Empresa, 'telefone' | 'endereco' | 'cidade' | 'cnpj' | 'chave_pix'>>
 ): string {
+  const sep = '------------------------------------------';
+  const cab = buildCabecalhoEmpresa(empresa);
   const rod = buildRodapeMaster(empresa.id);
+  const subtotalVal =
+    dados.subtotal !== undefined
+      ? dados.subtotal
+      : Math.max(0, (Number(dados.total) || 0) - (Number(dados.taxaExtra) || 0));
+  const taxaVal = Number(dados.taxaExtra) || 0;
   const linhasItens = (dados.itens || []).map(
-    (it) => `• ${it.quantidade}x ${it.produto_nome} — ${formatarMoeda(it.subtotal)}`
+    (it) => `${it.quantidade}x ${it.produto_nome} - ${formatarMoeda(it.subtotal)}`
   );
   return [
-    `🧾 *${dados.titulo} — ${empresa.nome}*`,
-    `📌 Pedido: *#${dados.pedido}* | 📅 ${formatarDataHoraBr(new Date().toISOString())}`,
-    `👤 Cliente: *${dados.cliente}*`,
-    '',
-    '*Itens:*',
-    ...(linhasItens.length ? linhasItens : ['• Sem itens detalhados']),
-    '',
-    dados.taxaExtra && dados.taxaExtra > 0
-      ? `${dados.taxaLabel || 'Taxa'}: ${formatarMoeda(dados.taxaExtra)}`
-      : '',
-    `💰 *Total: ${formatarMoeda(dados.total)}*`,
-    `💳 Pagamento: *${dados.formaPagamento}*`,
-    empresa.chave_pix && String(dados.formaPagamento).toUpperCase().includes('PIX')
-      ? `🔑 Chave PIX: \`${empresa.chave_pix}\``
-      : '',
-    '',
-    'Obrigado pela preferência!',
+    ...cab.linhasTxt,
+    sep,
+    `${dados.titulo.toUpperCase()} #${dados.pedido}`,
+    formatarDataHoraBr(new Date().toISOString()),
+    sep,
+    `Cliente: ${dados.cliente}`,
+    dados.telefoneCliente ? `Tel: ${dados.telefoneCliente}` : '',
+    dados.enderecoCliente ? `End: ${dados.enderecoCliente}` : '',
+    sep,
+    ...(linhasItens.length ? linhasItens : ['Sem itens detalhados']),
+    sep,
+    `Subtotal: ${formatarMoeda(subtotalVal)}`,
+    `${dados.taxaLabel || 'Taxa Entrega'}: ${formatarMoeda(taxaVal)}`,
+    `TOTAL: ${formatarMoeda(dados.total)}`,
+    `Pagamento: ${dados.formaPagamento}`,
+    sep,
     ...rod.linhasTxt
   ]
-    .filter((l, idx, arr) => l !== '' || (idx > 0 && arr[idx - 1] !== ''))
+    .filter(Boolean)
     .join('\n');
 }
 
@@ -936,6 +944,7 @@ export async function enviarExtratoAutomaticoCliente(
     pedido: string;
     cliente: string;
     telefoneCliente?: string;
+    enderecoCliente?: string;
     itens: Array<{ produto_nome: string; quantidade: number; subtotal: number }>;
     taxaExtra?: number;
     taxaLabel?: string;

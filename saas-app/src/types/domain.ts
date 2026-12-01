@@ -272,6 +272,8 @@ export interface ConfigsSistemaExtras {
   autoRefresh: boolean;
   intervaloRefreshMin: number;
   backupAuto: boolean;
+  taxaDeliveryPadrao?: number;
+  logoUrl?: string;
 }
 
 export interface Compra {
@@ -285,6 +287,17 @@ export interface Compra {
   valor_total: number;
   nota_fiscal?: string;
   operador?: string;
+}
+
+export interface Motoboy {
+  id: string;
+  empresa_id: string;
+  nome: string;
+  apelido: string;
+  veiculo: string;
+  placa: string;
+  telefone: string;
+  ativo: boolean;
 }
 
 export interface PainelSnapshot {
@@ -307,6 +320,7 @@ export interface PainelSnapshot {
   vendas: Venda[];
   comandas: Comanda[];
   delivery: DeliveryPedido[];
+  motoboys?: Motoboy[];
   caixa: MovimentoCaixa[];
   contasPagar: ContaPagar[];
   contasReceber: ContaReceber[];

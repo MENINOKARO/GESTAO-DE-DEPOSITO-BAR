@@ -62,6 +62,7 @@ import { PdvTab } from './components/PdvTab';
 import { ComandasTab } from './components/ComandasTab';
 import { DeliveryTab } from './components/DeliveryTab';
 import { MonitorTab } from './components/MonitorTab';
+import { MonitorDeliveryTab } from './components/MonitorDeliveryTab';
 import { EstoqueTab } from './components/EstoqueTab';
 import { FinanceiroTab } from './components/FinanceiroTab';
 import { CentralOperacionalTab } from './components/CentralOperacionalTab';
@@ -78,6 +79,7 @@ type AbaAtiva =
   | 'comandas'
   | 'delivery'
   | 'monitor'
+  | 'monitor_delivery'
   | 'dashboard'
   | 'estoque'
   | 'financeiro'
@@ -587,7 +589,8 @@ export function App() {
     pdv: '⚡ PDV Balcão & Catálogo',
     comandas: '🧾 Comandas Balcão',
     delivery: '🛵 Módulo Delivery',
-    monitor: '🖥️ Monitor de Preparo (KDS)',
+    monitor: '🖥️ Monitor Preparo',
+    monitor_delivery: '🛵 Monitor Delivery',
     dashboard: '📊 Panorama 360°',
     estoque: '📦 Estoque & Preços',
     financeiro: '💵 Financeiro & Obrigações',
@@ -843,7 +846,15 @@ export function App() {
             className="nav-tab-btn"
             onClick={() => setAbaAtiva('monitor')}
           >
-            <Monitor size={16} /> <span>Monitor Preparo (KDS)</span>
+            <Monitor size={16} /> <span>Monitor Preparo</span>
+          </button>
+
+          <button
+            type="button"
+            className={`nav-tab-btn ${abaAtiva === 'monitor_delivery' ? 'active' : ''}`}
+            onClick={() => setAbaAtiva('monitor_delivery')}
+          >
+            <Bike size={16} /> <span>Monitor Delivery</span>
           </button>
 
           <div className="nav-section-label">Gestão &amp; Financeiro</div>
@@ -1052,7 +1063,20 @@ export function App() {
                   pedidos={snapshot.delivery}
                   produtos={snapshot.produtos}
                   clientes={snapshot.clientes}
+                  motoboys={snapshot.motoboys || []}
                   permitirEstoqueNegativo={permitirEstoqueNegativo}
+                  taxaDeliveryPadrao={snapshot.configsExtras.taxaDeliveryPadrao || 0}
+                  onNotify={notify}
+                  onAtualizar={() => carregarDados(sessao)}
+                />
+              )}
+
+              {abaAtiva === 'monitor_delivery' && (
+                <MonitorDeliveryTab
+                  sessao={sessao}
+                  empresa={snapshot.empresa}
+                  pedidos={snapshot.delivery}
+                  motoboys={snapshot.motoboys || []}
                   onNotify={notify}
                   onAtualizar={() => carregarDados(sessao)}
                 />

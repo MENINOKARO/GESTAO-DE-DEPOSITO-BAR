@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   Building,
   Copy,
@@ -107,6 +107,10 @@ export function ConfigTab({
     String(extras?.intervaloRefreshMin || 5)
   );
   const [backupAuto, setBackupAuto] = useState(Boolean(extras?.backupAuto));
+  const [taxaDeliveryPadrao, setTaxaDeliveryPadrao] = useState(
+    String(extras?.taxaDeliveryPadrao ?? 0)
+  );
+  const [logoUrl, setLogoUrl] = useState(extras?.logoUrl || '');
 
   useEffect(() => {
     const trocouUnidade = lastEmpIdRef.current !== emp.id;
@@ -132,6 +136,8 @@ export function ConfigTab({
     setAutoRefresh(Boolean(extras?.autoRefresh));
     setIntervaloRefreshMin(String(extras?.intervaloRefreshMin || 5));
     setBackupAuto(Boolean(extras?.backupAuto));
+    setTaxaDeliveryPadrao(String(extras?.taxaDeliveryPadrao ?? 0));
+    setLogoUrl(extras?.logoUrl || '');
   }, [emp, extras]);
 
   // Supabase
@@ -322,7 +328,9 @@ export function ConfigTab({
           permitirEstoqueNegativo,
           autoRefresh,
           intervaloRefreshMin: intervaloNum,
-          backupAuto
+          backupAuto,
+          taxaDeliveryPadrao: Math.max(0, parseFloat(taxaDeliveryPadrao.replace(',', '.')) || 0),
+          logoUrl: logoUrl.trim()
         }
       );
       onNotify(res.msg, res.ok ? 'success' : 'error');
@@ -496,14 +504,104 @@ export function ConfigTab({
               />
             </div>
           </div>
-          <div>
-            <label className="field-label">Chave PIX</label>
-            <input className="field-input" value={chavePix} onChange={(e) => setChavePix(e.target.value)} />
-            {chavePix.trim() && (
-              <div style={{ fontSize: 11.5, color: '#34d399', marginTop: 4, fontWeight: 600 }}>
-                Chave BCB padronizada: <span style={{ fontFamily: 'monospace' }}>{normalizarChavePixBCB(chavePix)}</span>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div>
+              <label className="field-label">Chave PIX</label>
+              <input className="field-input" value={chavePix} onChange={(e) => setChavePix(e.target.value)} />
+              {chavePix.trim() && (
+                <div style={{ fontSize: 11.5, color: '#34d399', marginTop: 4, fontWeight: 600 }}>
+                  Chave BCB padronizada: <span style={{ fontFamily: 'monospace' }}>{normalizarChavePixBCB(chavePix)}</span>
+                </div>
+              )}
+            </div>
+            <div>
+              <label className="field-label">Taxa Delivery Padrão (R$)</label>
+              <input
+                type="number"
+                step="0.50"
+                min="0"
+                className="field-input"
+                placeholder="Ex: 5.00"
+                value={taxaDeliveryPadrao}
+                onChange={(e) => setTaxaDeliveryPadrao(e.target.value)}
+              />
+              <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
+                Replicada no Delivery e informada pelo Robô.
               </div>
-            )}
+            </div>
+          </div>
+
+          <div
+            style={{
+              padding: '10px 12px',
+              borderRadius: 10,
+              background: 'rgba(139, 92, 246, 0.08)',
+              border: '1px solid rgba(139, 92, 246, 0.25)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8
+            }}
+          >
+            <label className="field-label" style={{ marginBottom: 0 }}>
+              Logomarca da Empresa (exibida acima do Cardápio no Robô)
+            </label>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              {logoUrl && (
+                <img
+                  src={logoUrl}
+                  alt="Logo da Empresa"
+                  style={{ width: 52, height: 52, objectFit: 'cover', borderRadius: 8, background: '#fff', padding: 2 }}
+                />
+              )}
+              <div style={{ flex: 1, minWidth: 180, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <input
+                  className="field-input"
+                  placeholder="Cole a URL da logo (https://...) ou envie abaixo"
+                  value={logoUrl.startsWith('data:') ? 'Imagem carregada localmente (pronta para salvar)' : logoUrl}
+                  onChange={(e) => setLogoUrl(e.target.value)}
+                />
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <label className="btn btn-xs btn-primary" style={{ cursor: 'pointer' }}>
+                    Selecionar Imagem (Logo)
+                    <input
+                      type="file"
+                      accept="image/*"
+                      style={{ display: 'none' }}
+                      onChange={(e: ChangeEvent<HTMLInputElement>) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          const img = new Image();
+                          img.onload = () => {
+                            const maxDim = 360;
+                            const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+                            const w = Math.max(1, Math.round(img.width * scale));
+                            const h = Math.max(1, Math.round(img.height * scale));
+                            const canvas = document.createElement('canvas');
+                            canvas.width = w;
+                            canvas.height = h;
+                            const ctx = canvas.getContext('2d');
+                            if (ctx) {
+                              ctx.drawImage(img, 0, 0, w, h);
+                              setLogoUrl(canvas.toDataURL('image/jpeg', 0.85));
+                              onNotify('Logomarca carregada! Clique em "Salvar Dados da Unidade" para gravar.', 'info');
+                            }
+                          };
+                          img.src = String(reader.result || '');
+                        };
+                        reader.readAsDataURL(file);
+                      }}
+                    />
+                  </label>
+                  {logoUrl && (
+                    <button type="button" className="btn btn-xs" onClick={() => setLogoUrl('')}>
+                      Remover Logo
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>

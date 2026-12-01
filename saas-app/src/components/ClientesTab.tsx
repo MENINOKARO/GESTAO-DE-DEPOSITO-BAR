@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Ban,
   CheckCircle2,
@@ -6,6 +6,7 @@ import {
   MessageCircle,
   Pencil,
   Search,
+  Star,
   UserPlus,
   Users,
   X
@@ -13,7 +14,9 @@ import {
 import {
   alternarStatusCliente,
   cadastrarCliente,
-  editarCliente
+  editarCliente,
+  obterAvaliacoesAtendimentoEmpresa,
+  type AvaliacaoAtendimento
 } from '../services/dataRepository';
 import type { Cliente, PainelSnapshot, SessaoAtiva } from '../types/domain';
 import { formatarMoeda, formatarTelefoneBr, formatarTextoInicialMaiuscula } from '../utils/formatters';
@@ -38,6 +41,39 @@ export function ClientesTab({
   const [busca, setBusca] = useState('');
   const [filtro, setFiltro] = useState<FiltroClientes>('TODOS');
   const [busy, setBusy] = useState(false);
+  const ehDonoOuAdmin = sessao.usuario.perfil === 'DONO' || sessao.usuario.perfil === 'ADMIN';
+  const [avaliacoes, setAvaliacoes] = useState<AvaliacaoAtendimento[]>([]);
+
+  useEffect(() => {
+    if (!ehDonoOuAdmin) return;
+    let ativo = true;
+    void obterAvaliacoesAtendimentoEmpresa(sessao).then((lista) => {
+      if (ativo) setAvaliacoes(lista);
+    });
+    return () => {
+      ativo = false;
+    };
+  }, [sessao, ehDonoOuAdmin]);
+
+  const resumoNotas = useMemo(() => {
+    const porCliente = new Map<string, { soma: number; qtd: number }>();
+    let somaGeral = 0;
+    for (const av of avaliacoes) {
+      const n = Number(av.nota) || 0;
+      if (n <= 0) continue;
+      somaGeral += n;
+      const k = String(av.cliente_id || av.cliente_nome || '').trim().toLowerCase();
+      if (k) {
+        const atual = porCliente.get(k) || { soma: 0, qtd: 0 };
+        porCliente.set(k, { soma: atual.soma + n, qtd: atual.qtd + 1 });
+      }
+    }
+    return {
+      total: avaliacoes.length,
+      mediaGeral: avaliacoes.length > 0 ? somaGeral / avaliacoes.length : 0,
+      porCliente
+    };
+  }, [avaliacoes]);
 
   // Modal Novo / Editar Cliente
   const [modalAberto, setModalAberto] = useState(false);
@@ -219,6 +255,17 @@ export function ClientesTab({
             {kpis.ativos}
           </div>
         </div>
+        {ehDonoOuAdmin && (
+          <div className="kpi-card kpi-left-warn">
+            <div className="kpi-label">⭐ Qualidade Atendimento (Dono)</div>
+            <div className="kpi-value" style={{ color: '#fbbf24' }}>
+              {resumoNotas.total > 0 ? `${resumoNotas.mediaGeral.toFixed(1)} / 5.0` : 'Sem notas'}
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+              {resumoNotas.total} avaliação(ões) registrada(s)
+            </div>
+          </div>
+        )}
         <div className="kpi-card kpi-left-warn">
           <div className="kpi-label">🧾 Clientes com Fiado</div>
           <div className="kpi-value" style={{ color: '#fbbf24' }}>
@@ -316,6 +363,18 @@ export function ClientesTab({
                     <tr key={c.id} style={!ativo ? { opacity: 0.68 } : undefined}>
                       <td>
                         <div style={{ fontWeight: 700, color: 'var(--text-main)' }}>{c.nome}</div>
+                        {ehDonoOuAdmin && (() => {
+                          const avCli =
+                            resumoNotas.porCliente.get(String(c.id || '').toLowerCase()) ||
+                            resumoNotas.porCliente.get(String(c.nome || '').trim().toLowerCase());
+                          if (!avCli || avCli.qtd === 0) return null;
+                          return (
+                            <div style={{ fontSize: 11, color: '#fbbf24', display: 'flex', alignItems: 'center', gap: 4 }}>
+                              <Star size={11} fill="#fbbf24" color="#fbbf24" />
+                              <strong>{(avCli.soma / avCli.qtd).toFixed(1)}/5</strong> ({avCli.qtd} aval.)
+                            </div>
+                          );
+                        })()}
                         {c.observacao && (
                           <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>{c.observacao}</div>
                         )}

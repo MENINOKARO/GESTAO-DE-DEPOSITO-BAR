@@ -1809,7 +1809,9 @@ function sincronizarSupabaseParaPlanilha(silencioso) {
         'SPREADSHEET_URL',
         'WEBAPP_URL',
         'MODO_COBRANCA_SAAS',
-        'FAIXAS_MOVIMENTACAO_SAAS'
+        'FAIXAS_MOVIMENTACAO_SAAS',
+        'TAXA_DELIVERY_PADRAO',
+        'LOGO_EMPRESA'
       ];
       chavesSync.forEach(ch => {
         if (cfgAplicar[ch] !== undefined && cfgAplicar[ch] !== '') {
@@ -1973,8 +1975,15 @@ function sincronizarSupabaseParaPlanilha(silencioso) {
     // ------------------------------------------------------------------
     const shCli = ss.getSheetByName('CLIENTES');
     if (shCli && Array.isArray(clientesSupa)) {
+      let hdrCli = (shCli.getRange(1, 1, 1, Math.max(1, shCli.getLastColumn())).getValues()[0] || [])
+        .map(h => String(h || '').toUpperCase().trim());
+      ['TELEGRAM_CHAT_ID', 'NOTA_MEDIA', 'TOTAL_AVALIACOES'].forEach(colReq => {
+        if (hdrCli.indexOf(colReq) === -1) {
+          shCli.getRange(1, hdrCli.length + 1).setValue(colReq);
+          hdrCli.push(colReq);
+        }
+      });
       const dCli = shCli.getDataRange().getValues();
-      const hdrCli = (dCli[0] || []).map(h => String(h || '').toUpperCase().trim());
       let colNome = hdrCli.findIndex(h => h.includes('NOME') || h.includes('CLIENTE'));
       if (colNome === -1) colNome = 0;
       let colTel = hdrCli.findIndex(h => h.includes('TEL') || h.includes('FONE') || h.includes('WHATS'));
@@ -1986,6 +1995,26 @@ function sincronizarSupabaseParaPlanilha(silencioso) {
       const colStat = hdrCli.findIndex(h => h.includes('STATUS'));
       let colObs = hdrCli.findIndex(h => h.includes('OBS'));
       if (colObs === -1 && colLim === -1 && hdrCli.length >= 5) colObs = 4;
+      const colTgCli = hdrCli.indexOf('TELEGRAM_CHAT_ID');
+      const colNotaCli = hdrCli.indexOf('NOTA_MEDIA');
+      const colTotAvCli = hdrCli.indexOf('TOTAL_AVALIACOES');
+
+      let notasPorCli = {};
+      try {
+        const rawAv = cfgAplicar['AVALIACOES_ATENDIMENTO_' + String(empresaId || '').toUpperCase()];
+        if (rawAv) {
+          const listaAv = JSON.parse(rawAv);
+          if (Array.isArray(listaAv)) {
+            listaAv.forEach(av => {
+              const kAv = String(av.cliente_id || av.cliente_nome || '').trim().toLowerCase();
+              if (!kAv) return;
+              if (!notasPorCli[kAv]) notasPorCli[kAv] = { soma: 0, qtd: 0 };
+              notasPorCli[kAv].soma += Number(av.nota) || 0;
+              notasPorCli[kAv].qtd += 1;
+            });
+          }
+        }
+      } catch (_eAv) {}
 
       const idxCliPorNome = {};
       const idxCliPorTel = {};
@@ -2012,6 +2041,13 @@ function sincronizarSupabaseParaPlanilha(silencioso) {
           if (colDeb !== -1) shCli.getRange(rowC, colDeb + 1).setValue(Number(c.saldo_devedor) || 0);
           if (colStat !== -1) shCli.getRange(rowC, colStat + 1).setValue(c.status || 'ATIVO');
           if (colObs !== -1) shCli.getRange(rowC, colObs + 1).setValue(c.observacao || '');
+          const mTg = String(c.observacoes || c.observacao || '').match(/\[TG:([^\]]+)\]/i);
+          if (colTgCli !== -1 && mTg && mTg[1]) shCli.getRange(rowC, colTgCli + 1).setValue(mTg[1]);
+          const avInfo = notasPorCli[String(c.id || '').toLowerCase()] || notasPorCli[String(c.nome || '').trim().toLowerCase()];
+          if (avInfo && avInfo.qtd > 0) {
+            if (colNotaCli !== -1) shCli.getRange(rowC, colNotaCli + 1).setValue(Number((avInfo.soma / avInfo.qtd).toFixed(2)));
+            if (colTotAvCli !== -1) shCli.getRange(rowC, colTotAvCli + 1).setValue(avInfo.qtd);
+          }
           atualizados.clientes++;
         } else {
           novosClientes.push(c);
@@ -2031,6 +2067,42 @@ function sincronizarSupabaseParaPlanilha(silencioso) {
         inserirLinhaNoTopoPlanilha(shCli, novaLinha);
         atualizados.clientes++;
       });
+    }
+
+    // ------------------------------------------------------------------
+    // 3B. MOTOBOYS (CRIA ABA AUTOMATICAMENTE E SINCRONIZA)
+    // ------------------------------------------------------------------
+    try {
+      const chaveMoto = 'MOTOBOYS_' + String(empresaId || '').toUpperCase();
+      const rawMoto = cfgAplicar[chaveMoto] || cfgAplicar.MOTOBOYS || '';
+      if (rawMoto) {
+        const listaMoto = JSON.parse(rawMoto);
+        if (Array.isArray(listaMoto)) {
+          let shMoto = ss.getSheetByName('MOTOBOYS');
+          if (!shMoto) {
+            shMoto = ss.insertSheet('MOTOBOYS');
+            shMoto.appendRow(['ID', 'NOME', 'APELIDO', 'VEICULO', 'PLACA', 'TELEFONE', 'ATIVO']);
+          }
+          const valsMoto = shMoto.getDataRange().getValues();
+          const hdrMoto = valsMoto[0] ? valsMoto[0].map(h => String(h || '').trim().toUpperCase()) : ['ID', 'NOME', 'APELIDO', 'VEICULO', 'PLACA', 'TELEFONE', 'ATIVO'];
+          if (shMoto.getLastRow() > 1) {
+            shMoto.getRange(2, 1, shMoto.getLastRow() - 1, Math.max(7, hdrMoto.length)).clearContent();
+          }
+          listaMoto.forEach(m => {
+            shMoto.appendRow([
+              String(m.id || ''),
+              String(m.nome || ''),
+              String(m.apelido || ''),
+              String(m.veiculo || ''),
+              String(m.placa || ''),
+              String(m.telefone || ''),
+              m.ativo === false ? 'NAO' : 'SIM'
+            ]);
+          });
+        }
+      }
+    } catch (_eMoto) {
+      // ignora erro não-bloqueante de motoboys
     }
 
     // ------------------------------------------------------------------
@@ -2155,6 +2227,21 @@ function sincronizarSupabaseParaPlanilha(silencioso) {
     const shDel = ss.getSheetByName('DELIVERY');
     const shDelIt = ss.getSheetByName('DELIVERY_ITENS');
     if (shDel && Array.isArray(deliverySupa)) {
+      let hdrDel = (shDel.getRange(1, 1, 1, Math.max(1, shDel.getLastColumn())).getValues()[0] || [])
+        .map(h => String(h || '').toUpperCase().trim());
+      ['STATUS_PIX', 'COMPROVANTE_PIX'].forEach(colPixReq => {
+        if (hdrDel.indexOf(colPixReq) === -1) {
+          shDel.getRange(1, hdrDel.length + 1).setValue(colPixReq);
+          hdrDel.push(colPixReq);
+        }
+      });
+      const colStatusPix = hdrDel.indexOf('STATUS_PIX');
+      const colCompPix = hdrDel.indexOf('COMPROVANTE_PIX');
+      let pixMapaDel = {};
+      try {
+        const rawPixDel = cfgAplicar['DELIVERY_PIX_COMPROVANTES_' + String(empresaId || '').toUpperCase()];
+        if (rawPixDel) pixMapaDel = JSON.parse(rawPixDel) || {};
+      } catch (_ePx) {}
       const dDel = shDel.getDataRange().getValues();
       const idxDelPed = {};
       const idxDelId = {};
@@ -2183,6 +2270,11 @@ function sincronizarSupabaseParaPlanilha(silencioso) {
         if (rowD) {
           shDel.getRange(rowD, 6, 1, 4).setValues([[Number(del.total) || 0, del.forma_pagamento || 'PIX', stPlan, del.entregador || '']]);
           shDel.getRange(rowD, 11).setValue(del.id);
+          const pxInfo = pixMapaDel[del.id];
+          if (pxInfo) {
+            if (colStatusPix !== -1) shDel.getRange(rowD, colStatusPix + 1).setValue(String(pxInfo.status || ''));
+            if (colCompPix !== -1) shDel.getRange(rowD, colCompPix + 1).setValue(String(pxInfo.comprovante || ''));
+          }
           atualizados.delivery++;
         } else {
           const its = itensDelPorId[del.id] || [];

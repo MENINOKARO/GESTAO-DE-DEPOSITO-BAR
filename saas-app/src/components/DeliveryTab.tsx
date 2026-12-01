@@ -1,15 +1,38 @@
-import { useMemo, useState, type FormEvent } from 'react';
-import { Bike, CheckCircle2, MapPin, Minus, Phone, Plus, Printer, Trash2, UserPlus, X, XCircle } from 'lucide-react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import {
+  AlertTriangle,
+  Bike,
+  CheckCircle2,
+  Clock,
+  MapPin,
+  Minus,
+  Phone,
+  Plus,
+  Printer,
+  Trash2,
+  UserPlus,
+  X,
+  XCircle
+} from 'lucide-react';
 import type {
   Cliente,
   DeliveryPedido,
   FormaPagamento,
   ItemCarrinho,
+  Motoboy,
   Produto,
   SessaoAtiva,
   StatusDelivery
 } from '../types/domain';
-import { atualizarStatusDelivery, criarPedidoDelivery } from '../services/dataRepository';
+import {
+  aprovarOuRecusarPixDelivery,
+  atualizarStatusDelivery,
+  criarPedidoDelivery,
+  enviarLembretePixDelivery,
+  notificarMotoboyDespachoWhatsApp,
+  obterMapaComprovantesPixDelivery,
+  type PixComprovanteInfo
+} from '../services/dataRepository';
 import { formatarDataHoraBr, formatarMoeda, formatarTelefoneBr, formatarTextoInicialMaiuscula } from '../utils/formatters';
 import { beep, beepErro } from '../utils/soundFeedback';
 import { ClienteQuickModal } from './ClienteQuickModal';
@@ -18,6 +41,7 @@ import {
   enviarExtratoAutomaticoCliente,
   getAutoPrintDeliveryEmpresa,
   imprimirCupomTermicoDelivery,
+  montarTextoExtratoCliente,
   setAutoPrintDeliveryEmpresa
 } from '../services/thermalPrintService';
 
@@ -26,7 +50,9 @@ interface DeliveryTabProps {
   pedidos: DeliveryPedido[];
   produtos: Produto[];
   clientes: Cliente[];
+  motoboys?: Motoboy[];
   permitirEstoqueNegativo: boolean;
+  taxaDeliveryPadrao?: number;
   onNotify: (texto: string, tipo?: 'success' | 'error' | 'warning' | 'info') => void;
   onAtualizar: () => Promise<void>;
 }
@@ -50,16 +76,19 @@ export function DeliveryTab({
   pedidos,
   produtos,
   clientes,
+  motoboys = [],
   permitirEstoqueNegativo,
+  taxaDeliveryPadrao = 0,
   onNotify,
   onAtualizar
 }: DeliveryTabProps) {
+  const taxaPadraoStr = (Number(taxaDeliveryPadrao) || 0).toFixed(2);
   const [autoPrint, setAutoPrint] = useState<boolean>(() => getAutoPrintDeliveryEmpresa(sessao.unidadeAtivaId));
   const [cliente, setCliente] = useState('');
   const [telefone, setTelefone] = useState('');
   const [endereco, setEndereco] = useState('');
   const [referencia, setReferencia] = useState('');
-  const [taxaEntrega, setTaxaEntrega] = useState('0.00');
+  const [taxaEntrega, setTaxaEntrega] = useState(taxaPadraoStr);
   const [formaPgto, setFormaPgto] = useState<FormaPagamento>('Dinheiro');
   const [entregador, setEntregador] = useState('');
   const [observacoes, setObservacoes] = useState('');
@@ -76,6 +105,17 @@ export function DeliveryTab({
   // Mini-modal despachar entregador
   const [pedidoDespachar, setPedidoDespachar] = useState<DeliveryPedido | null>(null);
   const [entregadorDespacho, setEntregadorDespacho] = useState('');
+  const [pixMapa, setPixMapa] = useState<Record<string, PixComprovanteInfo>>({});
+
+  useEffect(() => {
+    let ativo = true;
+    void obterMapaComprovantesPixDelivery(sessao).then((m) => {
+      if (ativo) setPixMapa(m);
+    });
+    return () => {
+      ativo = false;
+    };
+  }, [sessao, pedidos.length]);
 
   const [busy, setBusy] = useState(false);
 
@@ -101,8 +141,11 @@ export function DeliveryTab({
   const totalItens = itens.reduce((acc, i) => acc + i.quantidade * i.produto.preco_venda, 0);
   const totalPedido = totalItens + (parseFloat(taxaEntrega) || 0);
 
-  const pedidosPendentes = pedidos.filter((p) => !['ENTREGUE', 'CANCELADO'].includes(p.status));
-  const pedidosExibidos = filtroFila === 'PENDENTES' ? pedidosPendentes : pedidos;
+  const pedidosOrdenados = [...pedidos].sort(
+    (a, b) => new Date(a.data_hora || 0).getTime() - new Date(b.data_hora || 0).getTime()
+  );
+  const pedidosPendentes = pedidosOrdenados.filter((p) => !['ENTREGUE', 'CANCELADO'].includes(p.status));
+  const pedidosExibidos = filtroFila === 'PENDENTES' ? pedidosPendentes : pedidosOrdenados;
 
   function ajustarQtdInput(delta: number) {
     const atual = parseInt(qtdSel, 10) || 1;
@@ -211,7 +254,7 @@ export function DeliveryTab({
         setEndereco('');
         setReferencia('');
         setEntregador('');
-        setTaxaEntrega('0.00');
+        setTaxaEntrega(taxaPadraoStr);
         setObservacoes('');
         setItens([]);
         onNotify(res.msg, 'success');
@@ -233,6 +276,22 @@ export function DeliveryTab({
     setBusy(true);
     try {
       const res = await atualizarStatusDelivery(sessao, ped, novo, entregadorParam);
+      if (res.ok && novo === 'EM_ROTA') {
+        const motoSel = motoboys.find(
+          (m) =>
+            m.ativo &&
+            (m.nome.toLowerCase() === String(entregadorParam || '').trim().toLowerCase() ||
+              m.apelido.toLowerCase() === String(entregadorParam || '').trim().toLowerCase())
+        );
+        if (motoSel) {
+          const notif = await notificarMotoboyDespachoWhatsApp(sessao.empresa, motoSel, ped);
+          if (notif.ok && notif.viaApi) {
+            onNotify(`📲 Motoboy ${motoSel.apelido || motoSel.nome} notificado no WhatsApp!`, 'success');
+          } else if (notif.waUrl) {
+            window.open(notif.waUrl, '_blank', 'noopener,noreferrer');
+          }
+        }
+      }
       if (res.ok && novo === 'ENTREGUE') {
         if (autoPrint) {
           imprimirCupomTermicoDelivery(ped, sessao.empresa);
@@ -695,6 +754,125 @@ export function DeliveryTab({
                     </span>
                   </div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {(() => {
+                      const pixInfo = pixMapa[ped.id];
+                      const ehPix = String(ped.forma_pagamento || '').toUpperCase().includes('PIX');
+                      const ativoPed = ped.status !== 'ENTREGUE' && ped.status !== 'CANCELADO';
+                      const minutosPassados = ped.data_hora
+                        ? (Date.now() - new Date(ped.data_hora).getTime()) / 60000
+                        : 0;
+                      const precisaConfirmarPix = ehPix && ativoPed && pixInfo?.status === 'PENDENTE_CONFIRMACAO';
+                      const mostrarLembrete5Min =
+                        ehPix &&
+                        ativoPed &&
+                        pixInfo?.status !== 'APROVADO' &&
+                        pixInfo?.status !== 'PENDENTE_CONFIRMACAO' &&
+                        minutosPassados >= 5;
+
+                      return (
+                        <>
+                          {precisaConfirmarPix && (
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 6,
+                                padding: '4px 8px',
+                                borderRadius: 8,
+                                background: 'rgba(245, 158, 11, 0.18)',
+                                border: '1px solid rgba(245, 158, 11, 0.55)'
+                              }}
+                            >
+                              <AlertTriangle size={13} color="#fbbf24" />
+                              <span style={{ fontSize: 11.5, fontWeight: 700, color: '#fcd34d' }}>
+                                Confirmar PIX ({pixInfo.comprovante ? 'Comprovante enviado' : 'Pendente'})
+                              </span>
+                              <button
+                                type="button"
+                                className="btn btn-xs btn-success"
+                                disabled={busy}
+                                onClick={async () => {
+                                  setBusy(true);
+                                  try {
+                                    const extrato = montarTextoExtratoCliente(
+                                      {
+                                        titulo: 'Pedido Delivery',
+                                        pedido: ped.pedido || ped.id,
+                                        cliente: ped.cliente,
+                                        telefoneCliente: ped.telefone,
+                                        enderecoCliente: ped.endereco,
+                                        itens: (ped.itens || []).map((it) => ({
+                                          produto_nome: it.produto_nome,
+                                          quantidade: it.quantidade,
+                                          subtotal: it.subtotal
+                                        })),
+                                        taxaExtra: Number(ped.taxa_entrega) || 0,
+                                        taxaLabel: 'Taxa Entrega',
+                                        total: Number(ped.total) || 0,
+                                        formaPagamento: 'PIX'
+                                      },
+                                      sessao.empresa
+                                    );
+                                    const r = await aprovarOuRecusarPixDelivery(sessao, ped, true, extrato);
+                                    onNotify(r.msg, 'success');
+                                    if (r.waUrl) window.open(r.waUrl, '_blank', 'noopener,noreferrer');
+                                    setPixMapa(await obterMapaComprovantesPixDelivery(sessao));
+                                    await onAtualizar();
+                                  } finally {
+                                    setBusy(false);
+                                  }
+                                }}
+                              >
+                                ✅ Aprovar PIX
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-xs btn-danger"
+                                disabled={busy}
+                                onClick={async () => {
+                                  setBusy(true);
+                                  try {
+                                    const r = await aprovarOuRecusarPixDelivery(sessao, ped, false);
+                                    onNotify(r.msg, 'warning');
+                                    if (r.waUrl) window.open(r.waUrl, '_blank', 'noopener,noreferrer');
+                                    setPixMapa(await obterMapaComprovantesPixDelivery(sessao));
+                                  } finally {
+                                    setBusy(false);
+                                  }
+                                }}
+                              >
+                                ❌ Recusar
+                              </button>
+                            </div>
+                          )}
+                          {mostrarLembrete5Min && (
+                            <button
+                              type="button"
+                              className="btn btn-xs"
+                              style={{
+                                borderColor: '#f59e0b',
+                                color: '#fcd34d',
+                                background: 'rgba(245, 158, 11, 0.14)'
+                              }}
+                              disabled={busy}
+                              onClick={async () => {
+                                setBusy(true);
+                                try {
+                                  const r = await enviarLembretePixDelivery(sessao, ped);
+                                  onNotify(r.msg, r.ok ? 'info' : 'warning');
+                                  if (r.waUrl) window.open(r.waUrl, '_blank', 'noopener,noreferrer');
+                                } finally {
+                                  setBusy(false);
+                                }
+                              }}
+                              title="Pedido PIX aguardando comprovante há mais de 5 minutos"
+                            >
+                              <Clock size={12} /> Lembrar Comprovante PIX
+                            </button>
+                          )}
+                        </>
+                      );
+                    })()}
                     <button
                       type="button"
                       className="btn"
@@ -751,10 +929,27 @@ export function DeliveryTab({
                 <X size={14} />
               </button>
             </div>
-            <label className="field-label">Nome do Entregador / Motoboy</label>
+            <label className="field-label">Selecionar Motoboy / Entregador</label>
+            {motoboys.filter((m) => m.ativo).length > 0 && (
+              <select
+                className="field-select"
+                style={{ marginBottom: 8 }}
+                value={entregadorDespacho}
+                onChange={(e) => setEntregadorDespacho(e.target.value)}
+              >
+                <option value="">-- Selecione um motoboy cadastrado --</option>
+                {motoboys
+                  .filter((m) => m.ativo)
+                  .map((m) => (
+                    <option key={m.id} value={m.apelido || m.nome}>
+                      {m.apelido || m.nome} ({m.veiculo} • {m.placa})
+                    </option>
+                  ))}
+              </select>
+            )}
             <input
               className="field-input"
-              placeholder="Ex: Marcos"
+              placeholder="Ou digite o nome do entregador"
               value={entregadorDespacho}
               onChange={(e) => setEntregadorDespacho(e.target.value)}
             />
