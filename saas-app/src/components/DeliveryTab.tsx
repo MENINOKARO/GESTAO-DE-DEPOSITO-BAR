@@ -53,6 +53,7 @@ interface DeliveryTabProps {
   motoboys?: Motoboy[];
   permitirEstoqueNegativo: boolean;
   taxaDeliveryPadrao?: number;
+  secaoInicial?: 'novo' | 'fila' | null;
   onIrAba?: (aba: 'monitor' | 'monitor_delivery') => void;
   onNotify: (texto: string, tipo?: 'success' | 'error' | 'warning' | 'info') => void;
   onAtualizar: () => Promise<void>;
@@ -80,10 +81,12 @@ export function DeliveryTab({
   motoboys = [],
   permitirEstoqueNegativo,
   taxaDeliveryPadrao = 0,
+  secaoInicial = null,
   onIrAba,
   onNotify,
   onAtualizar
 }: DeliveryTabProps) {
+  const [secaoAtiva, setSecaoAtiva] = useState<'novo' | 'fila' | null>(secaoInicial);
   const taxaPadraoStr = (Number(taxaDeliveryPadrao) || 0).toFixed(2);
   const [autoPrint, setAutoPrint] = useState<boolean>(() => getAutoPrintDeliveryEmpresa(sessao.unidadeAtivaId));
   const [cliente, setCliente] = useState('');
@@ -276,6 +279,7 @@ export function DeliveryTab({
       return;
     }
     setBusy(true);
+    setPedidoDespachar(null);
     try {
       const res = await atualizarStatusDelivery(sessao, ped, novo, entregadorParam);
       if (res.ok && novo === 'EM_ROTA') {
@@ -286,12 +290,15 @@ export function DeliveryTab({
               m.apelido.toLowerCase() === String(entregadorParam || '').trim().toLowerCase())
         );
         if (motoSel) {
-          const notif = await notificarMotoboyDespachoWhatsApp(sessao.empresa, motoSel, ped);
-          if (notif.ok && notif.viaApi) {
-            onNotify(`📲 Motoboy ${motoSel.apelido || motoSel.nome} notificado no WhatsApp!`, 'success');
-          } else if (notif.waUrl) {
-            window.open(notif.waUrl, '_blank', 'noopener,noreferrer');
-          }
+          void notificarMotoboyDespachoWhatsApp(sessao.empresa, motoSel, ped)
+            .then((notif) => {
+              if (notif.ok && notif.viaApi) {
+                onNotify(`📲 Motoboy ${motoSel.apelido || motoSel.nome} notificado no WhatsApp!`, 'success');
+              } else if (notif.waUrl) {
+                window.open(notif.waUrl, '_blank', 'noopener,noreferrer');
+              }
+            })
+            .catch(() => null);
         }
       }
       if (res.ok && novo === 'ENTREGUE') {
@@ -326,76 +333,90 @@ export function DeliveryTab({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {/* ATALHOS RÁPIDOS DO MÓDULO DELIVERY */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
-        <button
-          type="button"
-          className="panel-card"
-          style={{
-            cursor: 'pointer',
-            textAlign: 'left',
-            padding: '12px 14px',
-            borderColor: 'rgba(139, 92, 246, 0.45)',
-            background: 'rgba(139, 92, 246, 0.10)'
-          }}
-          onClick={() => document.getElementById('delivery-novo-pedido')?.scrollIntoView({ behavior: 'smooth' })}
-        >
-          <div style={{ fontWeight: 800, fontSize: 13.5, color: '#e9d5ff' }}>➕ Novo Pedido</div>
-          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Lançar entrega manual</div>
-        </button>
+      {/* ATALHOS RÁPIDOS DO MÓDULO DELIVERY (SOB DEMANDA) */}
+      <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <h3 style={{ fontSize: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Bike size={18} color="#c4b5fd" />
+            <span>🛵 Módulo Delivery</span>
+          </h3>
+          {secaoAtiva && (
+            <button type="button" className="btn btn-xs" onClick={() => setSecaoAtiva(null)}>
+              Fechar Seção
+            </button>
+          )}
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
+          <button
+            type="button"
+            className="panel-card"
+            style={{
+              cursor: 'pointer',
+              textAlign: 'left',
+              padding: '14px 16px',
+              borderColor: secaoAtiva === 'novo' ? '#8b5cf6' : 'rgba(139, 92, 246, 0.35)',
+              background: secaoAtiva === 'novo' ? 'rgba(139, 92, 246, 0.22)' : 'rgba(15, 23, 42, 0.55)'
+            }}
+            onClick={() => setSecaoAtiva(secaoAtiva === 'novo' ? null : 'novo')}
+          >
+            <div style={{ fontWeight: 800, fontSize: 14, color: '#e9d5ff' }}>➕ Novo Pedido</div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>Lançar entrega manual</div>
+          </button>
 
-        <button
-          type="button"
-          className="panel-card"
-          style={{
-            cursor: 'pointer',
-            textAlign: 'left',
-            padding: '12px 14px',
-            borderColor: 'rgba(251, 191, 36, 0.45)',
-            background: 'rgba(251, 191, 36, 0.08)'
-          }}
-          onClick={() => document.getElementById('delivery-fila-pedidos')?.scrollIntoView({ behavior: 'smooth' })}
-        >
-          <div style={{ fontWeight: 800, fontSize: 13.5, color: '#fde68a' }}>
-            📋 Fila de Pedidos ({pedidosPendentes.length})
-          </div>
-          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Ver pedidos em andamento</div>
-        </button>
+          <button
+            type="button"
+            className="panel-card"
+            style={{
+              cursor: 'pointer',
+              textAlign: 'left',
+              padding: '14px 16px',
+              borderColor: secaoAtiva === 'fila' ? '#fbbf24' : 'rgba(251, 191, 36, 0.35)',
+              background: secaoAtiva === 'fila' ? 'rgba(251, 191, 36, 0.18)' : 'rgba(15, 23, 42, 0.55)'
+            }}
+            onClick={() => setSecaoAtiva(secaoAtiva === 'fila' ? null : 'fila')}
+          >
+            <div style={{ fontWeight: 800, fontSize: 14, color: '#fde68a' }}>
+              📋 Fila de Pedidos ({pedidosPendentes.length})
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>Ver e gerenciar pedidos</div>
+          </button>
 
-        <button
-          type="button"
-          className="panel-card"
-          style={{
-            cursor: 'pointer',
-            textAlign: 'left',
-            padding: '12px 14px',
-            borderColor: 'rgba(16, 185, 129, 0.45)',
-            background: 'rgba(16, 185, 129, 0.08)'
-          }}
-          onClick={() => onIrAba?.('monitor')}
-        >
-          <div style={{ fontWeight: 800, fontSize: 13.5, color: '#6ee7b7' }}>🖥️ Monitor Preparo</div>
-          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Tela da produção</div>
-        </button>
+          <button
+            type="button"
+            className="panel-card"
+            style={{
+              cursor: 'pointer',
+              textAlign: 'left',
+              padding: '14px 16px',
+              borderColor: 'rgba(16, 185, 129, 0.35)',
+              background: 'rgba(15, 23, 42, 0.55)'
+            }}
+            onClick={() => onIrAba?.('monitor')}
+          >
+            <div style={{ fontWeight: 800, fontSize: 14, color: '#6ee7b7' }}>🖥️ Monitor Preparo</div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>Tela da produção</div>
+          </button>
 
-        <button
-          type="button"
-          className="panel-card"
-          style={{
-            cursor: 'pointer',
-            textAlign: 'left',
-            padding: '12px 14px',
-            borderColor: 'rgba(56, 189, 248, 0.45)',
-            background: 'rgba(56, 189, 248, 0.08)'
-          }}
-          onClick={() => onIrAba?.('monitor_delivery')}
-        >
-          <div style={{ fontWeight: 800, fontSize: 13.5, color: '#bae6fd' }}>🛵 Monitor Delivery</div>
-          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Expedição e motoboys</div>
-        </button>
+          <button
+            type="button"
+            className="panel-card"
+            style={{
+              cursor: 'pointer',
+              textAlign: 'left',
+              padding: '14px 16px',
+              borderColor: 'rgba(56, 189, 248, 0.35)',
+              background: 'rgba(15, 23, 42, 0.55)'
+            }}
+            onClick={() => onIrAba?.('monitor_delivery')}
+          >
+            <div style={{ fontWeight: 800, fontSize: 14, color: '#bae6fd' }}>🛵 Monitor Delivery</div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>Expedição e motoboys</div>
+          </button>
+        </div>
       </div>
 
       {/* NOVO PEDIDO DELIVERY */}
+      {secaoAtiva === 'novo' && (
       <div id="delivery-novo-pedido" className="panel-card">
         <h3 style={{ fontSize: 16, marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8 }}>
           <Bike size={18} color="#c4b5fd" />
@@ -687,8 +708,10 @@ export function DeliveryTab({
           </button>
         </form>
       </div>
+      )}
 
       {/* PIPELINE DE ENTREGA */}
+      {secaoAtiva === 'fila' && (
       <div id="delivery-fila-pedidos" className="panel-card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
           <h3 style={{ fontSize: 16 }}>
@@ -989,6 +1012,7 @@ export function DeliveryTab({
           )}
         </div>
       </div>
+      )}
 
       {/* MINI-MODAL ENTREGADOR AO DESPACHAR */}
       {pedidoDespachar && (

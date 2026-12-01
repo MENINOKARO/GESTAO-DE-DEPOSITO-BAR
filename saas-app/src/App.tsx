@@ -6,10 +6,11 @@ import {
   ClipboardList,
   Crown,
   DollarSign,
+  Eye,
+  EyeOff,
   FileText,
   Lock,
   LogOut,
-  Monitor,
   Package,
   Printer,
   Settings,
@@ -101,9 +102,14 @@ export function App() {
   }>({ precisaSetupDono: false, empresaId: '', nomeEmpresa: '' });
   const [snapshot, setSnapshot] = useState<PainelSnapshot | null>(null);
   const [abaAtiva, setAbaAtiva] = useState<AbaAtiva>('pdv');
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mostrarMenuModulos, setMostrarMenuModulos] = useState(true);
+  const [deliverySecaoInicial, setDeliverySecaoInicial] = useState<'novo' | 'fila' | null>(null);
+  const [abrirConfAoEntrar, setAbrirConfAoEntrar] = useState(false);
+  const [ocultarValoresKpi, setOcultarValoresKpi] = useState<boolean>(
+    () => localStorage.getItem('gn360_ocultar_valores_kpi') === '1'
+  );
   const [printPreview, setPrintPreview] = useState<PrintPreviewPayload | null>(null);
-  const [financeiroSubAba, setFinanceiroSubAba] = useState<'caixa' | 'pagar' | 'receber'>('caixa');
+  const [financeiroSubAba, setFinanceiroSubAba] = useState<'caixa' | 'pagar' | 'receber' | null>(null);
   const [financeiroNavTick, setFinanceiroNavTick] = useState(0);
   const [abrirFiscalAoEntrar, setAbrirFiscalAoEntrar] = useState(false);
   const [abrirCompraAoEntrar, setAbrirCompraAoEntrar] = useState(false);
@@ -619,12 +625,6 @@ export function App() {
         isMasterAdminMode={isAdmin && !modoSuporteAdmin}
         somenteMonitor={isModoMonitorExclusivo}
         linkExternoPlanilhaOuDrive={isAdmin && !modoSuporteAdmin ? '' : linkExterno}
-        mobileMenuOpen={mobileMenuOpen}
-        onToggleMobileMenu={() => setMobileMenuOpen((v) => !v)}
-        onIrParaInicio={() => {
-          setMobileMenuOpen(false);
-          setAbaAtiva(isAdmin && !modoSuporteAdmin ? 'master' : 'pdv');
-        }}
         onTrocarUnidade={handleTrocarUnidade}
         onSincronizar={() => void handleSincronizarManual()}
         onIrParaFinanceiro={() => {
@@ -632,10 +632,14 @@ export function App() {
             setFinanceiroSubAba('pagar');
             setFinanceiroNavTick((n) => n + 1);
             setAbaAtiva('financeiro');
+            setMostrarMenuModulos(false);
           }
         }}
         onIrParaConfig={() => {
-          if (isDonoOuAdmin) setAbaAtiva(isAdmin && !modoSuporteAdmin ? 'master' : 'config');
+          if (isDonoOuAdmin) {
+            setAbaAtiva(isAdmin && !modoSuporteAdmin ? 'master' : 'config');
+            setMostrarMenuModulos(false);
+          }
         }}
         onSair={handleSolicitarSaida}
       />
@@ -690,74 +694,113 @@ export function App() {
         </div>
       )}
 
-      {/* FAIXA SUPERIOR FIXA DE 6 KPIS CLICÁVEIS (EXIBIDA NA PÁGINA INICIAL / PANORAMA) */}
-      {snapshot && !isModoMonitorExclusivo && (!isAdmin || modoSuporteAdmin) && (abaAtiva === 'pdv' || abaAtiva === 'dashboard') && (
-        <section className="kpi-ribbon-6 no-print">
+      {/* FAIXA SUPERIOR FIXA DE KPIS CLICÁVEIS (DONO/GERENTE: FINANCEIRO + OPERAÇÃO; VENDEDOR: APENAS COMANDAS & DELIVERY) */}
+      {snapshot && !isModoMonitorExclusivo && (!isAdmin || modoSuporteAdmin) && (mostrarMenuModulos || abaAtiva === 'pdv' || abaAtiva === 'dashboard') && (
+        <section className="no-print" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {!isOperador && (
+            <div style={{ display: 'flex', justifyContent: 'flex-end', paddingInline: 18, paddingTop: 10 }}>
+              <button
+                type="button"
+                className="btn btn-xs"
+                onClick={() => {
+                  setOcultarValoresKpi((prev) => {
+                    const next = !prev;
+                    localStorage.setItem('gn360_ocultar_valores_kpi', next ? '1' : '0');
+                    return next;
+                  });
+                }}
+                title={ocultarValoresKpi ? 'Exibir valores financeiros' : 'Ocultar valores financeiros'}
+                style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              >
+                {ocultarValoresKpi ? <Eye size={14} /> : <EyeOff size={14} />}
+                <span>{ocultarValoresKpi ? 'Exibir valores' : 'Ocultar valores'}</span>
+              </button>
+            </div>
+          )}
+          <div className="kpi-ribbon-6" style={isOperador ? { gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))' } : undefined}>
+            {!isOperador && (
+              <>
+                <button
+                  type="button"
+                  className="kpi-ribbon-card"
+                  onClick={() => {
+                    setAbaAtiva('dashboard');
+                    setMostrarMenuModulos(false);
+                  }}
+                  title="Clique para ver o Panorama Financeiro 360°"
+                >
+                  <div className="kpi-ribbon-lbl">
+                    <span>Faturamento Hoje</span>
+                    <span>💰</span>
+                  </div>
+                  <div className="kpi-ribbon-val green">
+                    {ocultarValoresKpi ? '••••••' : formatarMoeda(snapshot.kpis.faturamentoDia)}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  className="kpi-ribbon-card"
+                  onClick={() => {
+                    setAbaAtiva('dashboard');
+                    setMostrarMenuModulos(false);
+                  }}
+                  title="Clique para ver o Panorama Financeiro 360°"
+                >
+                  <div className="kpi-ribbon-lbl">
+                    <span>Faturamento Mês</span>
+                    <span>📅</span>
+                  </div>
+                  <div className="kpi-ribbon-val purple">
+                    {ocultarValoresKpi ? '••••••' : formatarMoeda(snapshot.kpis.faturamentoMes)}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  className="kpi-ribbon-card"
+                  onClick={() => {
+                    setAbaAtiva('dashboard');
+                    setMostrarMenuModulos(false);
+                  }}
+                  title="Clique para ver Saldo e Fluxo de Caixa"
+                >
+                  <div className="kpi-ribbon-lbl">
+                    <span>Saldo Caixa</span>
+                    <span>💵</span>
+                  </div>
+                  <div className={`kpi-ribbon-val ${!ocultarValoresKpi && snapshot.kpis.saldoCaixa < 0 ? 'red' : 'blue'}`}>
+                    {ocultarValoresKpi ? '••••••' : formatarMoeda(snapshot.kpis.saldoCaixa)}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  className="kpi-ribbon-card"
+                  onClick={() => {
+                    setAbaAtiva('estoque');
+                    setMostrarMenuModulos(false);
+                  }}
+                  title="Clique para ver Estoque & Preços"
+                >
+                  <div className="kpi-ribbon-lbl">
+                    <span>Valor Estoque</span>
+                    <span>📦</span>
+                  </div>
+                  <div className="kpi-ribbon-val">
+                    {ocultarValoresKpi ? '••••••' : formatarMoeda(snapshot.kpis.valorEstoqueVenda)}
+                  </div>
+                </button>
+              </>
+            )}
+
           <button
             type="button"
             className="kpi-ribbon-card"
             onClick={() => {
-              if (!isOperador) setAbaAtiva('dashboard');
+              setAbaAtiva('comandas');
+              setMostrarMenuModulos(false);
             }}
-            style={isOperador ? { cursor: 'default' } : undefined}
-            title={isOperador ? 'Faturamento acumulado do dia' : 'Clique para ver o Panorama Financeiro 360°'}
-          >
-            <div className="kpi-ribbon-lbl">
-              <span>Faturamento Hoje</span>
-              <span>💰</span>
-            </div>
-            <div className="kpi-ribbon-val green">{formatarMoeda(snapshot.kpis.faturamentoDia)}</div>
-          </button>
-
-          {!isOperador && (
-            <>
-              <button
-                type="button"
-                className="kpi-ribbon-card"
-                onClick={() => setAbaAtiva('dashboard')}
-                title="Clique para ver o Panorama Financeiro 360°"
-              >
-                <div className="kpi-ribbon-lbl">
-                  <span>Faturamento Mês</span>
-                  <span>📅</span>
-                </div>
-                <div className="kpi-ribbon-val purple">{formatarMoeda(snapshot.kpis.faturamentoMes)}</div>
-              </button>
-
-              <button
-                type="button"
-                className="kpi-ribbon-card"
-                onClick={() => setAbaAtiva('dashboard')}
-                title="Clique para ver Saldo e Fluxo de Caixa"
-              >
-                <div className="kpi-ribbon-lbl">
-                  <span>Saldo Caixa</span>
-                  <span>💵</span>
-                </div>
-                <div className={`kpi-ribbon-val ${snapshot.kpis.saldoCaixa < 0 ? 'red' : 'blue'}`}>
-                  {formatarMoeda(snapshot.kpis.saldoCaixa)}
-                </div>
-              </button>
-
-              <button
-                type="button"
-                className="kpi-ribbon-card"
-                onClick={() => setAbaAtiva('estoque')}
-                title="Clique para ver Estoque & Preços"
-              >
-                <div className="kpi-ribbon-lbl">
-                  <span>Valor Estoque</span>
-                  <span>📦</span>
-                </div>
-                <div className="kpi-ribbon-val">{formatarMoeda(snapshot.kpis.valorEstoqueVenda)}</div>
-              </button>
-            </>
-          )}
-
-          <button
-            type="button"
-            className="kpi-ribbon-card"
-            onClick={() => setAbaAtiva('comandas')}
             title="Clique para ver Comandas Balcão"
           >
             <div className="kpi-ribbon-lbl">
@@ -770,7 +813,11 @@ export function App() {
           <button
             type="button"
             className="kpi-ribbon-card"
-            onClick={() => setAbaAtiva('delivery')}
+            onClick={() => {
+              setDeliverySecaoInicial(null);
+              setAbaAtiva('delivery');
+              setMostrarMenuModulos(false);
+            }}
             title="Clique para ver Módulo Delivery"
           >
             <div className="kpi-ribbon-lbl">
@@ -779,230 +826,27 @@ export function App() {
             </div>
             <div className="kpi-ribbon-val red">{deliverysPendentesCount}</div>
           </button>
+          </div>
         </section>
       )}
 
       <div
         className="saas-workspace"
-        style={abaAtiva === 'monitor' || isModoMonitorExclusivo ? { gridTemplateColumns: '1fr' } : undefined}
+        style={{ gridTemplateColumns: '1fr' }}
       >
-        {!isModoMonitorExclusivo && abaAtiva !== 'monitor' && mobileMenuOpen && (
-          <div
-            className="mobile-sidebar-backdrop no-print"
-            onClick={() => setMobileMenuOpen(false)}
-            aria-hidden="true"
-          />
-        )}
-        {!isModoMonitorExclusivo && abaAtiva !== 'monitor' && (
-        <nav
-          className={`nav-tabs no-print ${mobileMenuOpen ? 'mobile-open' : ''}`}
-          onClick={(e) => {
-            if ((e.target as HTMLElement).closest('button.nav-tab-btn')) {
-              setMobileMenuOpen(false);
-            }
-          }}
-        >
-          <div className="mobile-sidebar-header">
-            <strong style={{ fontSize: 14, color: 'var(--text-main)' }}>Menu do Sistema</strong>
-            <button
-              type="button"
-              className="mobile-sidebar-close"
-              onClick={() => setMobileMenuOpen(false)}
-              aria-label="Fechar menu"
-            >
-              ✕
-            </button>
-          </div>
-          {(!isAdmin || modoSuporteAdmin) && (
-            <>
-              <div className="nav-section-label">Vendas &amp; Atendimento</div>
-
-          <button
-            type="button"
-            className={`nav-tab-btn ${abaAtiva === 'pdv' ? 'active' : ''}`}
-            onClick={() => setAbaAtiva('pdv')}
-          >
-            <ShoppingCart size={16} /> <span>PDV Balcão</span>
-          </button>
-
-          <button
-            type="button"
-            className={`nav-tab-btn ${abaAtiva === 'comandas' ? 'active' : ''}`}
-            onClick={() => setAbaAtiva('comandas')}
-          >
-            <ClipboardList size={16} /> <span>Comandas Balcão</span>
-            {comandasAbertasCount > 0 && (
-              <span className="nav-badge yellow">{comandasAbertasCount}</span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            className={`nav-tab-btn ${abaAtiva === 'delivery' ? 'active' : ''}`}
-            onClick={() => setAbaAtiva('delivery')}
-          >
-            <Bike size={16} /> <span>Módulo Delivery</span>
-            {deliverysPendentesCount > 0 && (
-              <span className="nav-badge warn">{deliverysPendentesCount}</span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            className="nav-tab-btn"
-            onClick={() => setAbaAtiva('monitor')}
-          >
-            <Monitor size={16} /> <span>Monitor Preparo</span>
-          </button>
-
-          <button
-            type="button"
-            className={`nav-tab-btn ${abaAtiva === 'monitor_delivery' ? 'active' : ''}`}
-            onClick={() => setAbaAtiva('monitor_delivery')}
-          >
-            <Bike size={16} /> <span>Monitor Delivery</span>
-          </button>
-
-          <div className="nav-section-label">Gestão &amp; Financeiro</div>
-
-          {!isOperador && (
-            <button
-              type="button"
-              className={`nav-tab-btn ${abaAtiva === 'dashboard' ? 'active' : ''}`}
-              onClick={() => setAbaAtiva('dashboard')}
-            >
-              <BarChart3 size={16} /> <span>Panorama 360°</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            className={`nav-tab-btn ${abaAtiva === 'estoque' ? 'active' : ''}`}
-            onClick={() => setAbaAtiva('estoque')}
-          >
-            <Package size={16} /> <span>Estoque &amp; Preços</span>
-          </button>
-
-          {!isOperador && (
-            <button
-              type="button"
-              className={`nav-tab-btn ${abaAtiva === 'financeiro' ? 'active' : ''}`}
-              onClick={() => {
-                setFinanceiroSubAba('caixa');
-                setFinanceiroNavTick((n) => n + 1);
-                setAbaAtiva('financeiro');
-              }}
-            >
-              <DollarSign size={16} /> <span>Financeiro &amp; Obrigações</span>
-              {contasVencidasOuHojeCount > 0 && (
-                <span className="nav-badge danger">{contasVencidasOuHojeCount}</span>
-              )}
-            </button>
-          )}
-
-          <div className="nav-section-label">Controle &amp; Fechamento</div>
-
-          <button
-            type="button"
-            className={`nav-tab-btn ${abaAtiva === 'central' ? 'active' : ''}`}
-            onClick={() => setAbaAtiva('central')}
-          >
-            <BrainCircuit size={16} />{' '}
-            <span>Painel Inteligente</span>
-          </button>
-
-          {!isOperador && (
-            <button
-              type="button"
-              className={`nav-tab-btn ${abaAtiva === 'relatorios' ? 'active' : ''}`}
-              onClick={() => setAbaAtiva('relatorios')}
-            >
-              <FileText size={16} /> <span>Relatórios PDF</span>
-            </button>
-          )}
-
-          {!isOperador && (
-            <>
-              <div className="nav-section-label">Administração</div>
-
-              <button
-                type="button"
-                className={`nav-tab-btn ${abaAtiva === 'clientes' ? 'active' : ''}`}
-                onClick={() => setAbaAtiva('clientes')}
-              >
-                <UserCheck size={16} /> <span>Clientes</span>
-              </button>
-
-              <button
-                type="button"
-                className={`nav-tab-btn ${abaAtiva === 'equipe' ? 'active' : ''}`}
-                onClick={() => setAbaAtiva('equipe')}
-              >
-                <Users size={16} /> <span>Equipe</span>
-              </button>
-
-              <button
-                type="button"
-                className={`nav-tab-btn ${abaAtiva === 'motoboys' ? 'active' : ''}`}
-                onClick={() => setAbaAtiva('motoboys')}
-              >
-                <Bike size={16} /> <span>Motoboys</span>
-              </button>
-
-              {isDonoOuAdmin && (!isAdmin || modoSuporteAdmin) && (
-                <button
-                  type="button"
-                  className={`nav-tab-btn ${abaAtiva === 'config' ? 'active' : ''}`}
-                  onClick={() => setAbaAtiva('config')}
-                >
-                  <Settings size={16} /> <span>Configuração</span>
-                </button>
-              )}
-
-              {isAdmin && (
-                <button
-                  type="button"
-                  className={`nav-tab-btn ${abaAtiva === 'master' ? 'active' : ''}`}
-                  onClick={() => {
-                    setModoSuporteAdmin(false);
-                    setAbaAtiva('master');
-                  }}
-                >
-                  <Crown size={16} color="#fbbf24" /> <span>Master SaaS</span>
-                </button>
-              )}
-            </>
-          )}
-            </>
-          )}
-          {isAdmin && !modoSuporteAdmin && (
-            <>
-              <div className="nav-section-label">Administração do Sistema</div>
-              <button
-                type="button"
-                className={`nav-tab-btn ${abaAtiva === 'master' ? 'active' : ''}`}
-                onClick={() => setAbaAtiva('master')}
-              >
-                <Crown size={16} color="#fbbf24" /> <span>Master SaaS</span>
-              </button>
-            </>
-          )}
-        </nav>
-        )}
-
         <main className="saas-main">
-          <div className="page-title-bar no-print">
-            <h2>{titulosAbas[abaAtiva]}</h2>
-            {abaAtiva !== 'pdv' && (!isAdmin || modoSuporteAdmin) && (
+          {!isModoMonitorExclusivo && (!isAdmin || modoSuporteAdmin) && !mostrarMenuModulos && (
+            <div className="page-title-bar no-print">
+              <h2>{titulosAbas[abaAtiva]}</h2>
               <button
                 type="button"
-                className="btn btn-xs"
-                onClick={() => setAbaAtiva('pdv')}
+                className="btn btn-sm btn-primary"
+                onClick={() => setMostrarMenuModulos(true)}
               >
-                Voltar ao Início
+                ← Voltar aos Módulos
               </button>
-            )}
-          </div>
+            </div>
+          )}
           {abaAtiva === 'master' && isAdmin ? (
             <AdminMasterTab
               sessao={sessao}
@@ -1058,6 +902,271 @@ export function App() {
               onNotify={notify}
               onAtualizar={() => carregarDados(sessao)}
             />
+          ) : mostrarMenuModulos ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+              {/* VENDAS & ATENDIMENTO */}
+              <div>
+                <div className="nav-section-label" style={{ marginBottom: 10 }}>
+                  Vendas &amp; Atendimento
+                </div>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
+                    gap: 12
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="panel-card"
+                    onClick={() => {
+                      setAbaAtiva('pdv');
+                      setMostrarMenuModulos(false);
+                    }}
+                    style={{ textAlign: 'left', cursor: 'pointer', color: 'var(--text-main)', display: 'flex', flexDirection: 'column', gap: 8, padding: 18 }}
+                  >
+                    <ShoppingCart size={22} color="#2563eb" />
+                    <strong style={{ fontSize: 15 }}>PDV Balcão</strong>
+                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Venda rápida no caixa</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="panel-card"
+                    onClick={() => {
+                      setAbaAtiva('comandas');
+                      setMostrarMenuModulos(false);
+                    }}
+                    style={{ textAlign: 'left', cursor: 'pointer', color: 'var(--text-main)', display: 'flex', flexDirection: 'column', gap: 8, padding: 18 }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <ClipboardList size={22} color="#d97706" />
+                      {comandasAbertasCount > 0 && <span className="nav-badge yellow">{comandasAbertasCount}</span>}
+                    </div>
+                    <strong style={{ fontSize: 15 }}>Comandas Balcão</strong>
+                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Mesas e atendimentos abertos</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="panel-card"
+                    onClick={() => {
+                      setDeliverySecaoInicial(null);
+                      setAbaAtiva('delivery');
+                      setMostrarMenuModulos(false);
+                    }}
+                    style={{ textAlign: 'left', cursor: 'pointer', color: 'var(--text-main)', display: 'flex', flexDirection: 'column', gap: 8, padding: 18 }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <Bike size={22} color="#16a34a" />
+                      {deliverysPendentesCount > 0 && <span className="nav-badge warn">{deliverysPendentesCount}</span>}
+                    </div>
+                    <strong style={{ fontSize: 15 }}>Módulo Delivery</strong>
+                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Pedidos, fila e monitores</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* GESTÃO & FINANCEIRO */}
+              <div>
+                <div className="nav-section-label" style={{ marginBottom: 10 }}>
+                  Gestão &amp; Financeiro
+                </div>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
+                    gap: 12
+                  }}
+                >
+                  {!isOperador && (
+                    <button
+                      type="button"
+                      className="panel-card"
+                      onClick={() => {
+                        setAbaAtiva('dashboard');
+                        setMostrarMenuModulos(false);
+                      }}
+                      style={{ textAlign: 'left', cursor: 'pointer', color: 'var(--text-main)', display: 'flex', flexDirection: 'column', gap: 8, padding: 18 }}
+                    >
+                      <BarChart3 size={22} color="#7c3aed" />
+                      <strong style={{ fontSize: 15 }}>Panorama 360°</strong>
+                      <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Indicadores e resultados</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    className="panel-card"
+                    onClick={() => {
+                      setAbaAtiva('estoque');
+                      setMostrarMenuModulos(false);
+                    }}
+                    style={{ textAlign: 'left', cursor: 'pointer', color: 'var(--text-main)', display: 'flex', flexDirection: 'column', gap: 8, padding: 18 }}
+                  >
+                    <Package size={22} color="#0284c7" />
+                    <strong style={{ fontSize: 15 }}>Estoque &amp; Preços</strong>
+                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Produtos, validades e compras</span>
+                  </button>
+
+                  {!isOperador && (
+                    <button
+                      type="button"
+                      className="panel-card"
+                      onClick={() => {
+                        setFinanceiroSubAba(null);
+                        setFinanceiroNavTick((n) => n + 1);
+                        setAbaAtiva('financeiro');
+                        setMostrarMenuModulos(false);
+                      }}
+                      style={{ textAlign: 'left', cursor: 'pointer', color: 'var(--text-main)', display: 'flex', flexDirection: 'column', gap: 8, padding: 18 }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <DollarSign size={22} color="#059669" />
+                        {contasVencidasOuHojeCount > 0 && <span className="nav-badge danger">{contasVencidasOuHojeCount}</span>}
+                      </div>
+                      <strong style={{ fontSize: 15 }}>Financeiro &amp; Obrigações</strong>
+                      <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Caixa, pagar, receber e fechamento</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* CONTROLE & FECHAMENTO */}
+              <div>
+                <div className="nav-section-label" style={{ marginBottom: 10 }}>
+                  Controle &amp; Fechamento
+                </div>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
+                    gap: 12
+                  }}
+                >
+                  <button
+                    type="button"
+                    className="panel-card"
+                    onClick={() => {
+                      setAbaAtiva('central');
+                      setMostrarMenuModulos(false);
+                    }}
+                    style={{ textAlign: 'left', cursor: 'pointer', color: 'var(--text-main)', display: 'flex', flexDirection: 'column', gap: 8, padding: 18 }}
+                  >
+                    <BrainCircuit size={22} color="#6366f1" />
+                    <strong style={{ fontSize: 15 }}>Painel Inteligente</strong>
+                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Conferência, fiscal e atalhos</span>
+                  </button>
+
+                  {!isOperador && (
+                    <button
+                      type="button"
+                      className="panel-card"
+                      onClick={() => {
+                        setAbaAtiva('relatorios');
+                        setMostrarMenuModulos(false);
+                      }}
+                      style={{ textAlign: 'left', cursor: 'pointer', color: 'var(--text-main)', display: 'flex', flexDirection: 'column', gap: 8, padding: 18 }}
+                    >
+                      <FileText size={22} color="#475569" />
+                      <strong style={{ fontSize: 15 }}>Relatórios PDF</strong>
+                      <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Exportações e fechamentos</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* ADMINISTRAÇÃO */}
+              {!isOperador && (
+                <div>
+                  <div className="nav-section-label" style={{ marginBottom: 10 }}>
+                    Administração
+                  </div>
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
+                      gap: 12
+                    }}
+                  >
+                    <button
+                      type="button"
+                      className="panel-card"
+                      onClick={() => {
+                        setAbaAtiva('clientes');
+                        setMostrarMenuModulos(false);
+                      }}
+                      style={{ textAlign: 'left', cursor: 'pointer', color: 'var(--text-main)', display: 'flex', flexDirection: 'column', gap: 8, padding: 18 }}
+                    >
+                      <UserCheck size={22} color="#0d9488" />
+                      <strong style={{ fontSize: 15 }}>Clientes</strong>
+                      <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Cadastro e histórico</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="panel-card"
+                      onClick={() => {
+                        setAbaAtiva('equipe');
+                        setMostrarMenuModulos(false);
+                      }}
+                      style={{ textAlign: 'left', cursor: 'pointer', color: 'var(--text-main)', display: 'flex', flexDirection: 'column', gap: 8, padding: 18 }}
+                    >
+                      <Users size={22} color="#2563eb" />
+                      <strong style={{ fontSize: 15 }}>Equipe</strong>
+                      <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Usuários e permissões</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      className="panel-card"
+                      onClick={() => {
+                        setAbaAtiva('motoboys');
+                        setMostrarMenuModulos(false);
+                      }}
+                      style={{ textAlign: 'left', cursor: 'pointer', color: 'var(--text-main)', display: 'flex', flexDirection: 'column', gap: 8, padding: 18 }}
+                    >
+                      <Bike size={22} color="#ea580c" />
+                      <strong style={{ fontSize: 15 }}>Motoboys</strong>
+                      <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Em rota e entregadores</span>
+                    </button>
+
+                    {isDonoOuAdmin && (
+                      <button
+                        type="button"
+                        className="panel-card"
+                        onClick={() => {
+                          setAbaAtiva('config');
+                          setMostrarMenuModulos(false);
+                        }}
+                        style={{ textAlign: 'left', cursor: 'pointer', color: 'var(--text-main)', display: 'flex', flexDirection: 'column', gap: 8, padding: 18 }}
+                      >
+                        <Settings size={22} color="#64748b" />
+                        <strong style={{ fontSize: 15 }}>Configuração</strong>
+                        <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>PIX, taxa delivery e integrações</span>
+                      </button>
+                    )}
+
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        className="panel-card"
+                        onClick={() => {
+                          setModoSuporteAdmin(false);
+                          setAbaAtiva('master');
+                          setMostrarMenuModulos(false);
+                        }}
+                        style={{ textAlign: 'left', cursor: 'pointer', color: 'var(--text-main)', display: 'flex', flexDirection: 'column', gap: 8, padding: 18 }}
+                      >
+                        <Crown size={22} color="#fbbf24" />
+                        <strong style={{ fontSize: 15 }}>Master SaaS</strong>
+                        <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Painel administrativo global</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
           ) : (
             <>
               {abaAtiva === 'pdv' && (
@@ -1097,7 +1206,11 @@ export function App() {
                   motoboys={snapshot.motoboys || []}
                   permitirEstoqueNegativo={permitirEstoqueNegativo}
                   taxaDeliveryPadrao={snapshot.configsExtras.taxaDeliveryPadrao || 0}
-                  onIrAba={(aba) => setAbaAtiva(aba)}
+                  secaoInicial={deliverySecaoInicial}
+                  onIrAba={(aba) => {
+                    setAbaAtiva(aba as AbaAtiva);
+                    setMostrarMenuModulos(false);
+                  }}
                   onNotify={notify}
                   onAtualizar={() => carregarDados(sessao)}
                 />
@@ -1121,6 +1234,11 @@ export function App() {
                   pedidos={snapshot.delivery}
                   motoboys={snapshot.motoboys || []}
                   somenteCadastro
+                  onIrParaPedidoDelivery={() => {
+                    setDeliverySecaoInicial('fila');
+                    setAbaAtiva('delivery');
+                    setMostrarMenuModulos(false);
+                  }}
                   onNotify={notify}
                   onAtualizar={() => carregarDados(sessao)}
                 />
@@ -1162,6 +1280,16 @@ export function App() {
                   snapshot={snapshot}
                   subAbaInicial={financeiroSubAba}
                   subAbaNavTick={financeiroNavTick}
+                  onIrConferencia={() => {
+                    setAbrirConfAoEntrar(true);
+                    setAbaAtiva('central');
+                    setMostrarMenuModulos(false);
+                  }}
+                  onIrFechamentoFiscal={() => {
+                    setAbrirFiscalAoEntrar(true);
+                    setAbaAtiva('central');
+                    setMostrarMenuModulos(false);
+                  }}
                   onNotify={notify}
                   onAtualizar={() => carregarDados(sessao)}
                 />
@@ -1198,10 +1326,16 @@ export function App() {
                   statusSync={statusSync}
                   abrirFiscalAoEntrar={abrirFiscalAoEntrar}
                   onLimparAbrirFiscal={() => setAbrirFiscalAoEntrar(false)}
-                  onIrAba={(aba) => setAbaAtiva(aba as AbaAtiva)}
+                  abrirConfAoEntrar={abrirConfAoEntrar}
+                  onLimparAbrirConf={() => setAbrirConfAoEntrar(false)}
+                  onIrAba={(aba) => {
+                    setAbaAtiva(aba as AbaAtiva);
+                    setMostrarMenuModulos(false);
+                  }}
                   onAbrirCompra={() => {
                     setAbrirCompraAoEntrar(true);
                     setAbaAtiva('estoque');
+                    setMostrarMenuModulos(false);
                   }}
                   onRecalcularEstoque={handleRecalcularEstoqueCentral}
                   onGerarPacoteRelatorios={() => void handleGerarPacoteCentral()}
@@ -1222,7 +1356,7 @@ export function App() {
                   comandas={snapshot.comandas}
                   deliverys={snapshot.delivery}
                   onNotify={notify}
-                  onVoltarSistema={() => setAbaAtiva('pdv')}
+                  onVoltarSistema={() => setMostrarMenuModulos(true)}
                 />
               )}
 

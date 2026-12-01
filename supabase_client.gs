@@ -1754,15 +1754,15 @@ function sincronizarSupabaseParaPlanilha(silencioso) {
     // ------------------------------------------------------------------
     // 1. CONFIG
     // ------------------------------------------------------------------
+    const cfgAplicar = {};
+    if (Array.isArray(configsSupa)) {
+      configsSupa.forEach(c => {
+        const k = String(c.chave || '').trim().toUpperCase();
+        if (k) cfgAplicar[k] = String(c.valor ?? '');
+      });
+    }
     const shConfig = ss.getSheetByName('CONFIG');
     if (shConfig) {
-      const cfgAplicar = {};
-      if (Array.isArray(configsSupa)) {
-        configsSupa.forEach(c => {
-          const k = String(c.chave || '').trim().toUpperCase();
-          if (k) cfgAplicar[k] = String(c.valor ?? '');
-        });
-      }
       if (cfgAplicar.SAAS_MASTER_CONFIG) {
         try {
           const masterCfg = JSON.parse(cfgAplicar.SAAS_MASTER_CONFIG);

@@ -16,6 +16,7 @@ interface CartItemBot {
 interface BotSessionState {
   etapa:
     | 'ITENS'
+    | 'CONFIRMAR_QTD_ESTOQUE'
     | 'NOME'
     | 'CONFIRMAR_CADASTRO'
     | 'ENDERECO'
@@ -25,6 +26,12 @@ interface BotSessionState {
     | 'CONFIRMAR'
     | 'COMPROVANTE_PIX';
   itens: CartItemBot[];
+  ajusteEstoquePendente?: {
+    produto_id: string;
+    produto_nome: string;
+    preco_unitario: number;
+    quantidade_disponivel: number;
+  };
   clienteId?: string;
   cliente?: string;
   telefone?: string;
@@ -1003,6 +1010,33 @@ Deno.serve(async (req) => {
         }
 
         const existente = state.itens.find((i) => i.produto_id === prod!.id);
+        const jaNoCarrinho = existente ? existente.quantidade : 0;
+        const estoqueReal = Math.max(0, Math.floor(Number(prod.estoque_atual) || 0));
+        const restanteDisponivel = Math.max(0, estoqueReal - jaNoCarrinho);
+
+        if (qtd > restanteDisponivel) {
+          if (restanteDisponivel <= 0) {
+            await responder(
+              `⚠️ Você já adicionou todo o estoque disponível de *${prod.nome}* (*${estoqueReal} un*).\n\nDigite outro item ou *FINALIZAR*.`
+            );
+            return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+          }
+          state.etapa = 'CONFIRMAR_QTD_ESTOQUE';
+          state.ajusteEstoquePendente = {
+            produto_id: prod.id,
+            produto_nome: prod.nome,
+            preco_unitario: Number(prod.preco_venda),
+            quantidade_disponivel: restanteDisponivel
+          };
+          await salvarEstado(state);
+          await responder(
+            `⚠️ Temos apenas *${estoqueReal} unidade(s)* de *${prod.nome}* em estoque` +
+              (jaNoCarrinho > 0 ? ` (você já tem ${jaNoCarrinho} no carrinho, restam *${restanteDisponivel}*).` : `.`) +
+              `\n\nDeseja adicionar *${restanteDisponivel}x ${prod.nome}*?\nResponda *SIM* ou *NÃO*.`
+          );
+          return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+        }
+
         if (existente) {
           existente.quantidade += qtd;
           existente.subtotal = existente.quantidade * existente.preco_unitario;
@@ -1025,6 +1059,48 @@ Deno.serve(async (req) => {
           `💰 Subtotal atual: *${moeda(totalParcial)}*\n\n` +
           `Digite outro item, *CARRINHO*, *REMOVER <nº>* ou *FINALIZAR*.`
       );
+      return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+    }
+
+    if (state.etapa === 'CONFIRMAR_QTD_ESTOQUE' && state.ajusteEstoquePendente) {
+      const pend = state.ajusteEstoquePendente;
+      const aceitou = /^(sim|s|quero|pode|ok|1|confirmo)$/i.test(textoNorm);
+      const recusou = /^(nao|não|n|2|cancelar)$/i.test(textoNorm);
+
+      if (!aceitou && !recusou) {
+        await responder(`Responda *SIM* para adicionar *${pend.quantidade_disponivel}x ${pend.produto_nome}* ou *NÃO* para escolher outro item.`);
+        return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+
+      state.etapa = 'ITENS';
+      state.ajusteEstoquePendente = undefined;
+
+      if (aceitou) {
+        const existente = state.itens.find((i) => i.produto_id === pend.produto_id);
+        if (existente) {
+          existente.quantidade += pend.quantidade_disponivel;
+          existente.subtotal = existente.quantidade * existente.preco_unitario;
+        } else {
+          state.itens.push({
+            produto_id: pend.produto_id,
+            produto_nome: pend.produto_nome,
+            quantidade: pend.quantidade_disponivel,
+            preco_unitario: pend.preco_unitario,
+            subtotal: pend.quantidade_disponivel * pend.preco_unitario
+          });
+        }
+        await salvarEstado(state);
+        const totalParcial = state.itens.reduce((acc, i) => acc + i.subtotal, 0);
+        await responder(
+          `✅ Adicionado: *${pend.quantidade_disponivel}x ${pend.produto_nome}* (${moeda(pend.quantidade_disponivel * pend.preco_unitario)})\n\n` +
+            `💰 Subtotal atual: *${moeda(totalParcial)}*\n\n` +
+            `Digite outro item, *CARRINHO*, *REMOVER <nº>* ou *FINALIZAR*.`
+        );
+        return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
+      }
+
+      await salvarEstado(state);
+      await responder('Tudo bem! Item não adicionado. Digite outro item do cardápio ou *FINALIZAR*.');
       return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 

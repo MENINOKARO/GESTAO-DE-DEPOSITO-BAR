@@ -27,16 +27,30 @@ export function DashboardTab({
   });
 
   const hoje = new Date();
-  const hojeYmd = hoje.toISOString().slice(0, 10);
+  const hojeYmd = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}-${String(hoje.getDate()).padStart(2, '0')}`;
+  const ehDataHoje = (valor?: string | null): boolean => {
+    if (!valor) return false;
+    const txt = String(valor).trim();
+    if (txt.startsWith(hojeYmd)) return true;
+    const dt = new Date(txt);
+    if (Number.isNaN(dt.getTime())) return false;
+    const ymdLocal = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    return ymdLocal === hojeYmd;
+  };
   const ultimoDiaMes = new Date(hoje.getFullYear(), hoje.getMonth() + 1, 0).getDate();
   const diasRestantesMes = ultimoDiaMes - hoje.getDate();
   const isFimDeMes = diasRestantesMes <= 3;
 
   let diasSemFechamento = 999;
+  let fechadoNesteMes = false;
   if (ultimoFechamentoFiscal) {
     const dtUlt = new Date(ultimoFechamentoFiscal);
     if (!Number.isNaN(dtUlt.getTime())) {
       diasSemFechamento = Math.floor((hoje.getTime() - dtUlt.getTime()) / 86400000);
+      fechadoNesteMes =
+        dtUlt.getFullYear() === hoje.getFullYear() &&
+        dtUlt.getMonth() === hoje.getMonth() &&
+        dtUlt.getDate() >= Math.max(1, ultimoDiaMes - 3);
     }
   }
 
@@ -47,7 +61,8 @@ export function DashboardTab({
       String(c.vencimento || '').slice(0, 10) <= hojeYmd
   );
 
-  const alertaFiscalAtrasado = diasSemFechamento > 7 || isFimDeMes;
+  // Fechamento Fiscal é mensal/competência: se já foi fechado nos últimos 5 dias ou no encerramento do mês atual, não reaparece após nova venda
+  const alertaFiscalAtrasado = diasSemFechamento > 5 && (diasSemFechamento > 7 || (isFimDeMes && !fechadoNesteMes));
   const mostrarBannerFiscal =
     podeVerFinanceiro && (pagarVencidasOuHoje.length > 0 || alertaFiscalAtrasado);
 
@@ -64,7 +79,7 @@ export function DashboardTab({
     mapaRanking[v.produto_nome].total += Number(v.valor_total) || 0;
 
     if (
-      String(v.data_hora || '').startsWith(hojeYmd) &&
+      ehDataHoje(v.data_hora) &&
       String(v.forma_pagamento || '').toUpperCase().includes('FIADO')
     ) {
       const val = Number(v.valor_total) || 0;
@@ -76,7 +91,7 @@ export function DashboardTab({
   for (const cx of snapshot.caixa) {
     if (cx.tipo !== 'ENTRADA') continue;
     if (String(cx.forma_pagamento || '').toUpperCase() === 'CANCELADO') continue;
-    if (String(cx.data_hora || '').startsWith(hojeYmd)) {
+    if (ehDataHoje(cx.data_hora)) {
       const forma = cx.forma_pagamento || 'Outros';
       const val = Number(cx.valor) || 0;
       mapaPagamentosHoje[forma] = (mapaPagamentosHoje[forma] || 0) + val;
@@ -89,6 +104,89 @@ export function DashboardTab({
     .slice(0, 6);
 
   const formasHojeOrdenadas = Object.entries(mapaPagamentosHoje).sort((a, b) => b[1] - a[1]);
+
+  // Demonstrativo Hoje por Modo de Venda (Venda Direta, Comanda Aberta, Delivery)
+  let totalVendaDiretaHoje = 0;
+  let qtdVendaDiretaHoje = 0;
+  let totalComandasFechadasHoje = 0;
+  let qtdComandasPagasHoje = 0;
+  let totalDeliveryCaixaHoje = 0;
+  let qtdDeliveryCaixaHoje = 0;
+
+  for (const cx of snapshot.caixa) {
+    if (cx.tipo !== 'ENTRADA') continue;
+    if (String(cx.forma_pagamento || '').toUpperCase() === 'CANCELADO') continue;
+    if (!ehDataHoje(cx.data_hora)) continue;
+    const orig = String(cx.origem || '').toLowerCase();
+    const desc = String(cx.descricao || '').toLowerCase();
+    const val = Number(cx.valor) || 0;
+    if (orig.includes('comanda') || desc.includes('comanda')) {
+      totalComandasFechadasHoje += val;
+      qtdComandasPagasHoje++;
+    } else if (orig.includes('delivery') || desc.includes('delivery')) {
+      totalDeliveryCaixaHoje += val;
+      qtdDeliveryCaixaHoje++;
+    } else if (orig.includes('balc') || desc.startsWith('venda')) {
+      totalVendaDiretaHoje += val;
+      qtdVendaDiretaHoje++;
+    }
+  }
+
+  // Inclui vendas Fiado de hoje (que não geram entrada imediata no caixa)
+  for (const v of vendas) {
+    if (!ehDataHoje(v.data_hora)) continue;
+    if (!String(v.forma_pagamento || '').toUpperCase().includes('FIADO')) continue;
+    const orig = String(v.origem || '').toLowerCase();
+    const val = Number(v.valor_total) || 0;
+    if (orig.includes('comanda')) {
+      totalComandasFechadasHoje += val;
+      qtdComandasPagasHoje++;
+    } else if (orig.includes('delivery') || orig.includes('telegram') || orig.includes('bot')) {
+      totalDeliveryCaixaHoje += val;
+      qtdDeliveryCaixaHoje++;
+    } else {
+      totalVendaDiretaHoje += val;
+      qtdVendaDiretaHoje++;
+    }
+  }
+
+  const comandasAbertasLista = (snapshot.comandas || []).filter(
+    (c) => String(c.status || '').trim().toUpperCase() === 'ABERTA'
+  );
+  const totalComandasAbertas = comandasAbertasLista.reduce((acc, c) => acc + (Number(c.saldo ?? c.total) || 0), 0);
+  const totalComandaGeral = totalComandasAbertas + totalComandasFechadasHoje;
+
+  const deliverysHojeLista = (snapshot.delivery || []).filter(
+    (d) => ehDataHoje(d.data_hora) && String(d.status || '').toUpperCase() !== 'CANCELADO'
+  );
+  const totalDeliveryPedidosHoje = deliverysHojeLista.reduce((acc, d) => acc + (Number(d.total) || 0), 0);
+  const totalDeliveryHoje = Math.max(totalDeliveryCaixaHoje, totalDeliveryPedidosHoje);
+  const qtdDeliveryHoje = Math.max(qtdDeliveryCaixaHoje, deliverysHojeLista.length);
+
+  const modosVendaHoje = [
+    {
+      chave: 'VENDA_DIRETA',
+      label: '🛒 Venda Direta (PDV Balcão)',
+      sub: `${qtdVendaDiretaHoje} lançamento(s) hoje`,
+      valor: totalVendaDiretaHoje,
+      gradiente: 'linear-gradient(90deg, #10b981, #34d399)'
+    },
+    {
+      chave: 'COMANDA',
+      label: '🧾 Comandas (Abertas / Hoje)',
+      sub: `${comandasAbertasLista.length} aberta(s) • ${qtdComandasPagasHoje} recebimento(s) hoje`,
+      valor: totalComandaGeral,
+      gradiente: 'linear-gradient(90deg, #f59e0b, #fbbf24)'
+    },
+    {
+      chave: 'DELIVERY',
+      label: '🛵 Delivery',
+      sub: `${qtdDeliveryHoje} pedido(s)/recebimento(s) hoje`,
+      valor: totalDeliveryHoje,
+      gradiente: 'linear-gradient(90deg, #3b82f6, #38bdf8)'
+    }
+  ];
+  const totalModosVendaHoje = modosVendaHoje.reduce((acc, m) => acc + m.valor, 0);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -276,6 +374,41 @@ export function DashboardTab({
             </div>
           )}
         </div>
+      </div>
+
+      {/* DEMONSTRATIVO HOJE POR MODO DE VENDA */}
+      <div className="panel-card">
+        <h3 style={{ fontSize: 16, marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8 }}>
+          <TrendingUp size={17} color="#10b981" />
+          <span>📊 Demonstrativo Hoje por Modo de Venda</span>
+        </h3>
+        {totalModosVendaHoje === 0 && comandasAbertasLista.length === 0 ? (
+          <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+            Sem vendas diretas, comandas abertas ou deliverys registrados hoje ainda.
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {modosVendaHoje.map((m) => {
+              const pct = totalModosVendaHoje > 0 ? Math.round((m.valor / totalModosVendaHoje) * 100) : 0;
+              return (
+                <div key={m.chave}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', fontSize: 13, marginBottom: 4, gap: 8, flexWrap: 'wrap' }}>
+                    <span>
+                      <strong>{m.label}</strong>{' '}
+                      <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>
+                        ({pct}% — {m.sub})
+                      </span>
+                    </span>
+                    <strong style={{ color: '#34d399' }}>{formatarMoeda(m.valor)}</strong>
+                  </div>
+                  <div style={{ height: 6, background: 'rgba(148,163,184,0.12)', borderRadius: 999, overflow: 'hidden' }}>
+                    <div style={{ width: `${pct}%`, height: '100%', background: m.gradiente }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {validadeProxima.length > 0 && (

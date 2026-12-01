@@ -93,21 +93,37 @@ export function EquipeTab({ sessao, usuarios, onNotify, onAtualizar }: EquipeTab
 
   async function handleCriarColaborador(e: FormEvent) {
     e.preventDefault();
-    if (!novoUsername.trim() || !novoNome.trim() || novaSenhaInicial.length < 4) {
+    const isMonitorNovo = novoPerfil === 'MONITOR_PREPARO' || novoPerfil === 'MONITOR_DELIVERY';
+    if (isMonitorNovo) {
+      if (novaSenhaInicial.length < 4) {
+        onNotify('Informe a senha com mínimo de 4 caracteres para acessar o monitor.', 'warning');
+        return;
+      }
+    } else if (!novoUsername.trim() || !novoNome.trim() || novaSenhaInicial.length < 4) {
       onNotify('Preencha usuário, nome e senha com mínimo de 4 caracteres.', 'warning');
       return;
     }
 
+    const baseUserMonitor = novoPerfil === 'MONITOR_PREPARO' ? 'monitor_preparo' : 'monitor_delivery';
+    let usernameMonitor = baseUserMonitor;
+    if (isMonitorNovo) {
+      let seq = 2;
+      while (usuarios.some((u) => String(u.username || '').toLowerCase() === usernameMonitor)) {
+        usernameMonitor = `${baseUserMonitor}_${seq++}`;
+      }
+    }
+    const nomeMonitor = novoPerfil === 'MONITOR_PREPARO' ? 'Monitor Preparo' : 'Monitor Delivery';
+
     setBusy(true);
     try {
       const res = await criarUsuarioEquipe(sessao, {
-        username: novoUsername,
-        nome: novoNome,
-        email: novoEmail,
+        username: isMonitorNovo ? usernameMonitor : novoUsername,
+        nome: isMonitorNovo ? nomeMonitor : novoNome,
+        email: isMonitorNovo ? '' : novoEmail,
         perfil: novoPerfil,
         senha: novaSenhaInicial,
-        telegram_chat_id: novoTelegramId,
-        whatsapp_id: novoWhatsappId
+        telegram_chat_id: isMonitorNovo ? '' : novoTelegramId,
+        whatsapp_id: isMonitorNovo ? '' : novoWhatsappId
       });
       if (res.ok) {
         limparNovoForm();
@@ -137,11 +153,12 @@ export function EquipeTab({ sessao, usuarios, onNotify, onAtualizar }: EquipeTab
   async function handleSalvarEdicaoModal(e: FormEvent) {
     e.preventDefault();
     if (!usuarioEditando) return;
-    if (!editUsername.trim()) {
+    const isMonitorEdit = editPerfil === 'MONITOR_PREPARO' || editPerfil === 'MONITOR_DELIVERY';
+    if (!isMonitorEdit && !editUsername.trim()) {
       onNotify('Informe o usuário de acesso (login) do colaborador.', 'warning');
       return;
     }
-    if (!editNome.trim()) {
+    if (!isMonitorEdit && !editNome.trim()) {
       onNotify('Informe o nome completo do colaborador.', 'warning');
       return;
     }
@@ -150,17 +167,20 @@ export function EquipeTab({ sessao, usuarios, onNotify, onAtualizar }: EquipeTab
       return;
     }
 
+    const fallbackUser = editPerfil === 'MONITOR_PREPARO' ? 'monitor_preparo' : 'monitor_delivery';
+    const fallbackNome = editPerfil === 'MONITOR_PREPARO' ? 'Monitor Preparo' : 'Monitor Delivery';
+
     setBusy(true);
     try {
       const res = await editarUsuarioEquipe(sessao, usuarioEditando, {
-        username: editUsername.trim().toLowerCase(),
-        nome: editNome,
-        email: editEmail,
+        username: isMonitorEdit ? (editUsername.trim().toLowerCase() || fallbackUser) : editUsername.trim().toLowerCase(),
+        nome: isMonitorEdit ? (editNome.trim() || fallbackNome) : editNome,
+        email: isMonitorEdit ? '' : editEmail,
         perfil: editPerfil,
         ativo: editAtivo,
         novaSenha: editNovaSenha.trim() ? editNovaSenha.trim() : undefined,
-        telegram_chat_id: editTelegramId,
-        whatsapp_id: editWhatsappId
+        telegram_chat_id: isMonitorEdit ? '' : editTelegramId,
+        whatsapp_id: isMonitorEdit ? '' : editWhatsappId
       });
       if (res.ok) {
         setUsuarioEditando(null);
@@ -289,36 +309,40 @@ export function EquipeTab({ sessao, usuarios, onNotify, onAtualizar }: EquipeTab
                 gap: 10
               }}
             >
-              <div>
-                <label className="field-label">Usuário de Acesso *</label>
-                <input
-                  className="field-input"
-                  placeholder="Ex: joao.vendas"
-                  value={novoUsername}
-                  onChange={(e) => setNovoUsername(e.target.value)}
-                  required
-                />
-              </div>
-              <div>
-                <label className="field-label">Nome Completo *</label>
-                <input
-                  className="field-input"
-                  placeholder="Nome do colaborador"
-                  value={novoNome}
-                  onChange={(e) => setNovoNome(formatarTextoInicialMaiuscula(e.target.value))}
-                  required
-                />
-              </div>
-              <div>
-                <label className="field-label">E-mail</label>
-                <input
-                  type="email"
-                  className="field-input"
-                  placeholder="opcional@empresa.com"
-                  value={novoEmail}
-                  onChange={(e) => setNovoEmail(e.target.value)}
-                />
-              </div>
+              {novoPerfil !== 'MONITOR_PREPARO' && novoPerfil !== 'MONITOR_DELIVERY' && (
+                <>
+                  <div>
+                    <label className="field-label">Usuário de Acesso *</label>
+                    <input
+                      className="field-input"
+                      placeholder="Ex: joao.vendas"
+                      value={novoUsername}
+                      onChange={(e) => setNovoUsername(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="field-label">Nome Completo *</label>
+                    <input
+                      className="field-input"
+                      placeholder="Nome do colaborador"
+                      value={novoNome}
+                      onChange={(e) => setNovoNome(formatarTextoInicialMaiuscula(e.target.value))}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <label className="field-label">E-mail</label>
+                    <input
+                      type="email"
+                      className="field-input"
+                      placeholder="opcional@empresa.com"
+                      value={novoEmail}
+                      onChange={(e) => setNovoEmail(e.target.value)}
+                    />
+                  </div>
+                </>
+              )}
               <div>
                 <label className="field-label">Perfil</label>
                 <select
@@ -334,7 +358,11 @@ export function EquipeTab({ sessao, usuarios, onNotify, onAtualizar }: EquipeTab
                 </select>
               </div>
               <div>
-                <label className="field-label">Senha Inicial *</label>
+                <label className="field-label">
+                  {novoPerfil === 'MONITOR_PREPARO' || novoPerfil === 'MONITOR_DELIVERY'
+                    ? 'Senha de Acesso ao Painel *'
+                    : 'Senha Inicial *'}
+                </label>
                 <input
                   type="password"
                   className="field-input"
@@ -345,34 +373,38 @@ export function EquipeTab({ sessao, usuarios, onNotify, onAtualizar }: EquipeTab
                   required
                 />
               </div>
-              <div>
-                <label className="field-label">ID Telegram (Reconhecimento Bot)</label>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <input
-                    className="field-input"
-                    value={novoTelegramId}
-                    onChange={(e) => setNovoTelegramId(e.target.value)}
-                    placeholder="Ex: 528901234"
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-xs btn-success"
-                    disabled={busy}
-                    onClick={() => void handleDetectarTelegramMembro('novo')}
-                    title="Detectar último Chat ID que enviou /start ao bot"
-                  >
-                    Detectar
-                  </button>
-                </div>
-              </div>
-              <div>
-                <label className="field-label">WhatsApp / ID Zap (DDD + Número)</label>
-                <input
-                  className="field-input"
-                  value={novoWhatsappId}
-                  onChange={(e) => setNovoWhatsappId(e.target.value)}
-                />
-              </div>
+              {novoPerfil !== 'MONITOR_PREPARO' && novoPerfil !== 'MONITOR_DELIVERY' && (
+                <>
+                  <div>
+                    <label className="field-label">ID Telegram (Reconhecimento Bot)</label>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <input
+                        className="field-input"
+                        value={novoTelegramId}
+                        onChange={(e) => setNovoTelegramId(e.target.value)}
+                        placeholder="Ex: 528901234"
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-xs btn-success"
+                        disabled={busy}
+                        onClick={() => void handleDetectarTelegramMembro('novo')}
+                        title="Detectar último Chat ID que enviou /start ao bot"
+                      >
+                        Detectar
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="field-label">WhatsApp / ID Zap (DDD + Número)</label>
+                    <input
+                      className="field-input"
+                      value={novoWhatsappId}
+                      onChange={(e) => setNovoWhatsappId(e.target.value)}
+                    />
+                  </div>
+                </>
+              )}
               <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6 }}>
                 <button type="submit" className="btn btn-success" style={{ flex: 1 }} disabled={busy}>
                   <UserPlus size={14} /> {busy ? 'Salvando...' : 'Salvar Colaborador'}
@@ -500,42 +532,46 @@ export function EquipeTab({ sessao, usuarios, onNotify, onAtualizar }: EquipeTab
             </div>
 
             <form style={{ display: 'flex', flexDirection: 'column', gap: 11 }} onSubmit={handleSalvarEdicaoModal}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <div>
-                  <label className="field-label">ID Interno</label>
-                  <input className="field-input" value={usuarioEditando.id} readOnly disabled />
-                </div>
-                <div>
-                  <label className="field-label">Usuário (Login) *</label>
-                  <input
-                    className="field-input"
-                    required
-                    value={editUsername}
-                    onChange={(e) => setEditUsername(e.target.value)}
-                  />
-                </div>
-              </div>
+              {editPerfil !== 'MONITOR_PREPARO' && editPerfil !== 'MONITOR_DELIVERY' && (
+                <>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                    <div>
+                      <label className="field-label">ID Interno</label>
+                      <input className="field-input" value={usuarioEditando.id} readOnly disabled />
+                    </div>
+                    <div>
+                      <label className="field-label">Usuário (Login) *</label>
+                      <input
+                        className="field-input"
+                        required
+                        value={editUsername}
+                        onChange={(e) => setEditUsername(e.target.value)}
+                      />
+                    </div>
+                  </div>
 
-              <div>
-                <label className="field-label">Nome Completo *</label>
-                <input
-                  className="field-input"
-                  required
-                  value={editNome}
-                  onChange={(e) => setEditNome(formatarTextoInicialMaiuscula(e.target.value))}
-                />
-              </div>
+                  <div>
+                    <label className="field-label">Nome Completo *</label>
+                    <input
+                      className="field-input"
+                      required
+                      value={editNome}
+                      onChange={(e) => setEditNome(formatarTextoInicialMaiuscula(e.target.value))}
+                    />
+                  </div>
 
-              <div>
-                <label className="field-label">E-mail</label>
-                <input
-                  type="email"
-                  className="field-input"
-                  placeholder="opcional@empresa.com"
-                  value={editEmail}
-                  onChange={(e) => setEditEmail(e.target.value)}
-                />
-              </div>
+                  <div>
+                    <label className="field-label">E-mail</label>
+                    <input
+                      type="email"
+                      className="field-input"
+                      placeholder="opcional@empresa.com"
+                      value={editEmail}
+                      onChange={(e) => setEditEmail(e.target.value)}
+                    />
+                  </div>
+                </>
+              )}
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <div>
@@ -577,36 +613,38 @@ export function EquipeTab({ sessao, usuarios, onNotify, onAtualizar }: EquipeTab
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <div>
-                  <label className="field-label">ID Telegram (Bot)</label>
-                  <div style={{ display: 'flex', gap: 6 }}>
+              {editPerfil !== 'MONITOR_PREPARO' && editPerfil !== 'MONITOR_DELIVERY' && (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                  <div>
+                    <label className="field-label">ID Telegram (Bot)</label>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <input
+                        className="field-input"
+                        value={editTelegramId}
+                        onChange={(e) => setEditTelegramId(e.target.value)}
+                        placeholder="Ex: 528901234"
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-xs btn-success"
+                        disabled={busy}
+                        onClick={() => void handleDetectarTelegramMembro('editar')}
+                        title="Detectar último Chat ID que enviou /start ao bot"
+                      >
+                        Detectar
+                      </button>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="field-label">WhatsApp / ID Zap</label>
                     <input
                       className="field-input"
-                      value={editTelegramId}
-                      onChange={(e) => setEditTelegramId(e.target.value)}
-                      placeholder="Ex: 528901234"
+                      value={editWhatsappId}
+                      onChange={(e) => setEditWhatsappId(e.target.value)}
                     />
-                    <button
-                      type="button"
-                      className="btn btn-xs btn-success"
-                      disabled={busy}
-                      onClick={() => void handleDetectarTelegramMembro('editar')}
-                      title="Detectar último Chat ID que enviou /start ao bot"
-                    >
-                      Detectar
-                    </button>
                   </div>
                 </div>
-                <div>
-                  <label className="field-label">WhatsApp / ID Zap</label>
-                  <input
-                    className="field-input"
-                    value={editWhatsappId}
-                    onChange={(e) => setEditWhatsappId(e.target.value)}
-                  />
-                </div>
-              </div>
+              )}
 
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
                 <button type="button" className="btn" onClick={() => setUsuarioEditando(null)}>

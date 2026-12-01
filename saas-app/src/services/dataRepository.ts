@@ -3185,10 +3185,56 @@ export async function criarUsuarioEquipe(
 
   const empId = sessao.unidadeAtivaId;
   const uname = dados.username.trim().toLowerCase();
+  const emailLimpo = dados.email.trim().toLowerCase();
   const senhaHash = await sha256Hex(dados.senha.trim());
   const tgId = String(dados.telegram_chat_id || '').trim();
   const zapId = String(dados.whatsapp_id || '').replace(/\D/g, '').trim();
+  const zapNorm = normalizarTelefoneDigitos(zapId);
   const client = getTenantSupabaseClient(sessao);
+
+  if (client) {
+    const { data: usuariosExist } = await client
+      .from('usuarios')
+      .select('id,username,email,nome')
+      .eq('empresa_id', empId);
+    for (const u of (usuariosExist || []) as Array<{ id: string; username?: string; email?: string; nome?: string }>) {
+      if (String(u.username || '').trim().toLowerCase() === uname) {
+        return { ok: false, msg: `Já existe um colaborador com o usuário "${u.username}".` };
+      }
+      if (emailLimpo && String(u.email || '').trim().toLowerCase() === emailLimpo) {
+        return { ok: false, msg: `E-mail já cadastrado para o colaborador "${u.nome || u.username}".` };
+      }
+    }
+    if (zapNorm) {
+      const keyUsr = `USUARIOS_CONTATOS_${empId.toUpperCase()}`;
+      const localKeyUsr = `gn360_usr_contatos_${empId}`;
+      const mapa = await lerChaveConfigSaas<Record<string, { telegram_chat_id?: string; whatsapp_id?: string }>>(
+        client,
+        keyUsr,
+        localKeyUsr,
+        {}
+      );
+      for (const [, c] of Object.entries(mapa)) {
+        if (normalizarTelefoneDigitos(c?.whatsapp_id) === zapNorm) {
+          return { ok: false, msg: 'Já existe um colaborador cadastrado com este número de WhatsApp/telefone.' };
+        }
+      }
+    }
+  } else {
+    const dbCheck = loadLocalDb();
+    for (const u of dbCheck.usuarios.filter((x) => x.empresa_id === empId)) {
+      if (String(u.username || '').trim().toLowerCase() === uname) {
+        return { ok: false, msg: `Já existe um colaborador com o usuário "${u.username}".` };
+      }
+      if (emailLimpo && String(u.email || '').trim().toLowerCase() === emailLimpo) {
+        return { ok: false, msg: `E-mail já cadastrado para o colaborador "${u.nome || u.username}".` };
+      }
+      if (zapNorm && normalizarTelefoneDigitos(u.whatsapp_id) === zapNorm) {
+        return { ok: false, msg: `WhatsApp/telefone já cadastrado para o colaborador "${u.nome || u.username}".` };
+      }
+    }
+  }
+
   const novoUsrId = await gerarProximoIdSequencial(client, 'usuarios', 'USR', empId, 4);
   const novoUser: Usuario & { senha_hash: string } = {
     id: novoUsrId,
@@ -3196,7 +3242,7 @@ export async function criarUsuarioEquipe(
     grupo_id: sessao.empresa.grupo_id,
     username: uname,
     nome: dados.nome.trim(),
-    email: dados.email.trim().toLowerCase(),
+    email: emailLimpo,
     senha_hash: senhaHash,
     perfil: dados.perfil,
     ativo: true,
@@ -3881,13 +3927,28 @@ export async function abrirComanda(
   const empId = sessao.unidadeAtivaId;
   const nomeCli = cliente.trim();
   if (!nomeCli) return { ok: false, msg: 'Informe o nome do cliente para abrir a comanda.' };
+  const nomeChave = normalizarNomeClienteChave(nomeCli);
+  const ehGenerico = !nomeChave || nomeChave === 'balcao' || nomeChave === 'cliente balcao';
 
   const clientCmd = getTenantSupabaseClient(sessao);
   if (clientCmd) {
     const { data: existentes } = await clientCmd
       .from('comandas')
-      .select('pedido')
+      .select('id,pedido,cliente,status')
       .eq('empresa_id', empId);
+    if (!ehGenerico) {
+      const abertaDup = ((existentes || []) as Array<{ id: string; pedido?: string; cliente?: string; status?: string }>).find(
+        (c) =>
+          String(c.status || '').trim().toUpperCase() === 'ABERTA' &&
+          normalizarNomeClienteChave(c.cliente || '') === nomeChave
+      );
+      if (abertaDup) {
+        return {
+          ok: false,
+          msg: `Já existe uma comanda aberta (#${abertaDup.pedido || abertaDup.id}) para o cliente "${abertaDup.cliente}".`
+        };
+      }
+    }
     let pedidoSeq = calcularProximoNumeroSequencial(
       ((existentes || []) as Array<{ pedido?: string }>).map((r) => r.pedido)
     );
@@ -4279,12 +4340,35 @@ export async function criarPedidoDelivery(
     return { ok: false, msg: 'Informe cliente, endereço e pelo menos 1 item.' };
   }
 
+  const nomeChaveDel = normalizarNomeClienteChave(dados.cliente);
+  const telDigitosDel = normalizarTelefoneDigitos(dados.telefone);
+  const ehGenericoDel = !nomeChaveDel || nomeChaveDel === 'balcao' || nomeChaveDel === 'cliente balcao';
+
   const client = getTenantSupabaseClient(sessao);
   const perfil = String(sessao.usuario.perfil || '').toUpperCase();
   const podeAlterarValor = perfil === 'ADMIN' || perfil === 'DONO';
   const mapaPrecoDel = new Map<string, number>();
 
   if (client) {
+    const { data: delsExist } = await client
+      .from('delivery')
+      .select('id,pedido,cliente,telefone,status')
+      .eq('empresa_id', empId);
+    const delDup = ((delsExist || []) as Array<{ id: string; pedido?: string; cliente?: string; telefone?: string; status?: string }>).find(
+      (p) => {
+        const st = String(p.status || '').toUpperCase();
+        if (st === 'ENTREGUE' || st === 'CANCELADO') return false;
+        const mesmoNome = !ehGenericoDel && normalizarNomeClienteChave(p.cliente || '') === nomeChaveDel;
+        const mesmoTel = Boolean(telDigitosDel) && normalizarTelefoneDigitos(p.telefone) === telDigitosDel;
+        return mesmoNome || mesmoTel;
+      }
+    );
+    if (delDup) {
+      return {
+        ok: false,
+        msg: `Já existe um pedido Delivery em andamento (#${delDup.pedido || delDup.id}) para "${delDup.cliente}".`
+      };
+    }
     const ids = Array.from(new Set(dados.itens.map((i) => i.produto.id)));
     const { data: prodsDb } = await client
       .from('produtos')
@@ -4979,7 +5063,11 @@ function normalizarNomeClienteChave(nome?: string): string {
 }
 
 function normalizarTelefoneDigitos(telefone?: string): string {
-  return String(telefone || '').replace(/\D/g, '');
+  const digits = String(telefone || '').replace(/\D/g, '');
+  if (digits.length >= 12 && digits.startsWith('55')) {
+    return digits.slice(2);
+  }
+  return digits;
 }
 
 async function validarLimiteFiadoCliente(
@@ -5636,11 +5724,13 @@ export async function editarUsuarioEquipe(
   }
 
   const empId = sessao.unidadeAtivaId;
+  const emailLimpo = dados.email.trim().toLowerCase();
   const tgId = String(dados.telegram_chat_id ?? usuarioAlvo.telegram_chat_id ?? '').trim();
   const zapId = String(dados.whatsapp_id ?? usuarioAlvo.whatsapp_id ?? '').replace(/\D/g, '').trim();
+  const zapNorm = normalizarTelefoneDigitos(zapId);
   const patch: Record<string, unknown> = {
     nome: dados.nome.trim(),
-    email: dados.email.trim().toLowerCase(),
+    email: emailLimpo,
     perfil: dados.perfil,
     telegram_chat_id: tgId || null
   };
@@ -5665,6 +5755,34 @@ export async function editarUsuarioEquipe(
 
   const client = getTenantSupabaseClient(sessao);
   if (client) {
+    const { data: usuariosExist } = await client
+      .from('usuarios')
+      .select('id,username,email,nome')
+      .eq('empresa_id', empId);
+    for (const u of (usuariosExist || []) as Array<{ id: string; username?: string; email?: string; nome?: string }>) {
+      if (u.id === usuarioAlvo.id) continue;
+      if (patch.username && String(u.username || '').trim().toLowerCase() === String(patch.username)) {
+        return { ok: false, msg: `Já existe outro colaborador com o usuário "${u.username}".` };
+      }
+      if (emailLimpo && String(u.email || '').trim().toLowerCase() === emailLimpo) {
+        return { ok: false, msg: `E-mail já cadastrado para o colaborador "${u.nome || u.username}".` };
+      }
+    }
+    if (zapNorm) {
+      const keyUsr = `USUARIOS_CONTATOS_${empId.toUpperCase()}`;
+      const localKeyUsr = `gn360_usr_contatos_${empId}`;
+      const mapa = await lerChaveConfigSaas<Record<string, { telegram_chat_id?: string; whatsapp_id?: string }>>(
+        client,
+        keyUsr,
+        localKeyUsr,
+        {}
+      );
+      for (const [idUsr, c] of Object.entries(mapa)) {
+        if (idUsr !== usuarioAlvo.id && normalizarTelefoneDigitos(c?.whatsapp_id) === zapNorm) {
+          return { ok: false, msg: 'Já existe outro colaborador cadastrado com este número de WhatsApp/telefone.' };
+        }
+      }
+    }
     const { error } = await client
       .from('usuarios')
       .update(patch)
@@ -5719,9 +5837,28 @@ export async function abrirComandaComItens(
   const perfil = String(sessao.usuario.perfil || '').toUpperCase();
   const podeAlterarValor = perfil === 'ADMIN' || perfil === 'DONO';
   const mapaPrecoCmd = new Map<string, number>();
+  const nomeChaveCmd = normalizarNomeClienteChave(clienteNome);
+  const ehGenericoCmd = !nomeChaveCmd || nomeChaveCmd === 'balcao' || nomeChaveCmd === 'cliente balcao';
 
   const client = getTenantSupabaseClient(sessao);
   if (client) {
+    if (!ehGenericoCmd) {
+      const { data: cmdsExist } = await client
+        .from('comandas')
+        .select('id,pedido,cliente,status')
+        .eq('empresa_id', empId);
+      const abertaDup = ((cmdsExist || []) as Array<{ id: string; pedido?: string; cliente?: string; status?: string }>).find(
+        (c) =>
+          String(c.status || '').trim().toUpperCase() === 'ABERTA' &&
+          normalizarNomeClienteChave(c.cliente || '') === nomeChaveCmd
+      );
+      if (abertaDup) {
+        return {
+          ok: false,
+          msg: `Já existe uma comanda aberta (#${abertaDup.pedido || abertaDup.id}) para o cliente "${abertaDup.cliente}".`
+        };
+      }
+    }
     const ids = Array.from(new Set(itens.map((i) => i.produto.id)));
     const { data: prodsDb } = await client
       .from('produtos')
@@ -6383,6 +6520,19 @@ export async function salvarMotoboyEmpresa(
 ): Promise<{ ok: boolean; msg: string; motoboys: Motoboy[] }> {
   const empId = sessao.unidadeAtivaId;
   const atual = await listarMotoboysEmpresa(sessao);
+  const telDigitos = normalizarTelefoneDigitos(dados.telefone);
+  if (telDigitos) {
+    const dupTel = atual.find(
+      (m) => m.id !== dados.id?.trim() && normalizarTelefoneDigitos(m.telefone) === telDigitos
+    );
+    if (dupTel) {
+      return {
+        ok: false,
+        msg: `Telefone já cadastrado para o motoboy "${dupTel.apelido || dupTel.nome}".`,
+        motoboys: atual
+      };
+    }
+  }
   let maxNum = 0;
   for (const m of atual) {
     const match = String(m.id || '').match(/^MOT-0*(\d+)$/i);

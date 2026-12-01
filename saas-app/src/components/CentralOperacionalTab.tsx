@@ -67,6 +67,8 @@ interface CentralOperacionalTabProps {
   statusSync: StatusSync;
   abrirFiscalAoEntrar: boolean;
   onLimparAbrirFiscal: () => void;
+  abrirConfAoEntrar?: boolean;
+  onLimparAbrirConf?: () => void;
   onIrAba: (aba: string) => void;
   onAbrirCompra?: () => void;
   onRecalcularEstoque: () => Promise<void>;
@@ -120,6 +122,8 @@ export function CentralOperacionalTab({
   statusSync,
   abrirFiscalAoEntrar,
   onLimparAbrirFiscal,
+  abrirConfAoEntrar,
+  onLimparAbrirConf,
   onIrAba,
   onAbrirCompra,
   onRecalcularEstoque,
@@ -203,6 +207,14 @@ export function CentralOperacionalTab({
       onLimparAbrirFiscal();
     }
   }, [abrirFiscalAoEntrar, podeVerGestao, onLimparAbrirFiscal]);
+
+  // Auto-abrir Modal Conferência de Caixa quando clicado pelo Financeiro
+  useEffect(() => {
+    if (abrirConfAoEntrar) {
+      abrirModalConferencia();
+      onLimparAbrirConf?.();
+    }
+  }, [abrirConfAoEntrar, onLimparAbrirConf]);
 
   // Definir gestor destinatário padrão
   useEffect(() => {

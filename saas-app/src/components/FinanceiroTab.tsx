@@ -43,9 +43,11 @@ interface FinanceiroTabProps {
   subAbaNavTick?: number;
   onNotify: (msg: string, tipo?: 'success' | 'error' | 'info' | 'warning') => void;
   onAtualizar: () => Promise<void>;
+  onIrConferencia?: () => void;
+  onIrFechamentoFiscal?: () => void;
 }
 
-type SubAbaFinanceiro = 'pagar' | 'receber' | 'caixa';
+type SubAbaFinanceiro = 'pagar' | 'receber' | 'caixa' | null;
 type FiltroPagar = 'TODAS_PENDENTES' | 'VENCIDAS' | 'VENCE_HOJE' | 'NO_PRAZO' | 'PAGO' | 'CANCELADO' | 'TODAS';
 type FiltroReceber = 'TODOS_PENDENTES' | 'PARCIAL' | 'QUITADO' | 'TODOS';
 type FiltroCaixa = 'TODOS' | 'ENTRADA' | 'SAIDA';
@@ -149,10 +151,12 @@ const pillBadgeStyle = (bg: string, color: string, border: string): React.CSSPro
 export function FinanceiroTab({
   sessao,
   snapshot,
-  subAbaInicial = 'caixa',
+  subAbaInicial = null,
   subAbaNavTick = 0,
   onNotify,
-  onAtualizar
+  onAtualizar,
+  onIrConferencia,
+  onIrFechamentoFiscal
 }: FinanceiroTabProps) {
   const [subAba, setSubAba] = useState<SubAbaFinanceiro>(subAbaInicial);
 
@@ -623,42 +627,132 @@ export function FinanceiroTab({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {/* BARRA DE SUB-ABAS FINANCEIRAS */}
+      {/* CARDS DE NAVEGAÇÃO FINANCEIRA & FECHAMENTO */}
       <div
-        className="panel-card"
         style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 10
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))',
+          gap: 12
         }}
       >
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-          <button
-            type="button"
-            className={`btn ${subAba === 'caixa' ? 'btn-primary' : ''}`}
-            onClick={() => setSubAba('caixa')}
-          >
-            📒 Extrato do Caixa ({snapshot.caixa.length})
-          </button>
-          <button
-            type="button"
-            className={`btn ${subAba === 'pagar' ? 'btn-danger' : ''}`}
-            onClick={() => setSubAba('pagar')}
-          >
-            💸 Contas a Pagar ({kpisPagar.qtdPendente})
-          </button>
-          <button
-            type="button"
-            className={`btn ${subAba === 'receber' ? 'btn-success' : ''}`}
-            onClick={() => setSubAba('receber')}
-          >
-            💰 Contas a Receber / Fiados ({kpisReceber.fiadosEmAberto})
-          </button>
-        </div>
+        <button
+          type="button"
+          className="panel-card"
+          onClick={() => setSubAba(subAba === 'caixa' ? null : 'caixa')}
+          style={{
+            textAlign: 'left',
+            cursor: 'pointer',
+            border: subAba === 'caixa' ? '2px solid #3b82f6' : undefined,
+            background: subAba === 'caixa' ? 'rgba(59, 130, 246, 0.14)' : undefined,
+            color: 'var(--text-main)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+            padding: 16
+          }}
+        >
+          <span style={{ fontSize: 22 }}>📒</span>
+          <strong style={{ fontSize: 15, color: 'var(--text-main)' }}>Extrato do Caixa</strong>
+          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            {snapshot.caixa.length} movimentações
+          </span>
+        </button>
 
-        {subAba === 'pagar' && (
+        <button
+          type="button"
+          className="panel-card"
+          onClick={() => setSubAba(subAba === 'pagar' ? null : 'pagar')}
+          style={{
+            textAlign: 'left',
+            cursor: 'pointer',
+            border: subAba === 'pagar' ? '2px solid #ef4444' : undefined,
+            background: subAba === 'pagar' ? 'rgba(239, 68, 68, 0.14)' : undefined,
+            color: 'var(--text-main)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+            padding: 16
+          }}
+        >
+          <span style={{ fontSize: 22 }}>💸</span>
+          <strong style={{ fontSize: 15, color: 'var(--text-main)' }}>Contas a Pagar</strong>
+          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            {kpisPagar.qtdPendente} pendente(s)
+          </span>
+        </button>
+
+        <button
+          type="button"
+          className="panel-card"
+          onClick={() => setSubAba(subAba === 'receber' ? null : 'receber')}
+          style={{
+            textAlign: 'left',
+            cursor: 'pointer',
+            border: subAba === 'receber' ? '2px solid #22c55e' : undefined,
+            background: subAba === 'receber' ? 'rgba(34, 197, 94, 0.14)' : undefined,
+            color: 'var(--text-main)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+            padding: 16
+          }}
+        >
+          <span style={{ fontSize: 22 }}>💰</span>
+          <strong style={{ fontSize: 15, color: 'var(--text-main)' }}>Contas a Receber / Fiados</strong>
+          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+            {kpisReceber.fiadosEmAberto} em aberto
+          </span>
+        </button>
+
+        {onIrConferencia && (
+          <button
+            type="button"
+            className="panel-card"
+            onClick={onIrConferencia}
+            style={{
+              textAlign: 'left',
+              cursor: 'pointer',
+              color: 'var(--text-main)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+              padding: 16
+            }}
+          >
+            <span style={{ fontSize: 22 }}>🧮</span>
+            <strong style={{ fontSize: 15, color: 'var(--text-main)' }}>Conferência de Caixa</strong>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              Bater gaveta e turno
+            </span>
+          </button>
+        )}
+
+        {onIrFechamentoFiscal && (
+          <button
+            type="button"
+            className="panel-card"
+            onClick={onIrFechamentoFiscal}
+            style={{
+              textAlign: 'left',
+              cursor: 'pointer',
+              color: 'var(--text-main)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 6,
+              padding: 16
+            }}
+          >
+            <span style={{ fontSize: 22 }}>🧾</span>
+            <strong style={{ fontSize: 15, color: 'var(--text-main)' }}>Fechamento Fiscal</strong>
+            <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+              Apuração mensal e notas
+            </span>
+          </button>
+        )}
+      </div>
+
+      {subAba === 'pagar' && (
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
           <button
             type="button"
             className="btn btn-primary"
@@ -667,8 +761,8 @@ export function FinanceiroTab({
             <Plus size={15} />
             <span>Nova Conta a Pagar</span>
           </button>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* ================= SUB-ABA CONTAS A PAGAR ================= */}
       {subAba === 'pagar' && (

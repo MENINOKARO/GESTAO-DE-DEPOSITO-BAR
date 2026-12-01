@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react';
-import { Bike, CheckCircle2, MapPin, Plus, Send, Trash2, UserCheck, Users } from 'lucide-react';
+﻿import { useState, type FormEvent } from 'react';
+import { Bike, CheckCircle2, MapPin, Plus, Send, Trash2, UserCheck, Users, X } from 'lucide-react';
 import type { DeliveryPedido, Empresa, Motoboy, SessaoAtiva } from '../types/domain';
 import {
   atualizarStatusDelivery,
@@ -15,6 +15,7 @@ interface MonitorDeliveryTabProps {
   pedidos: DeliveryPedido[];
   motoboys: Motoboy[];
   somenteCadastro?: boolean;
+  onIrParaPedidoDelivery?: (pedidoId: string) => void;
   onNotify: (msg: string, tipo?: 'success' | 'error' | 'warning' | 'info') => void;
   onAtualizar: () => Promise<void>;
 }
@@ -25,12 +26,15 @@ export function MonitorDeliveryTab({
   pedidos,
   motoboys,
   somenteCadastro = false,
+  onIrParaPedidoDelivery,
   onNotify,
   onAtualizar
 }: MonitorDeliveryTabProps) {
   const [busy, setBusy] = useState(false);
   const [motoboyPorPedido, setMotoboyPorPedido] = useState<Record<string, string>>({});
-  const [mostrarCadastro, setMostrarCadastro] = useState(somenteCadastro);
+  const [mostrarCadastro, setMostrarCadastro] = useState(false);
+  const [cardMotoboyAtivo, setCardMotoboyAtivo] = useState<'em_rota' | 'cadastrados' | null>(null);
+  const [modalCadastroAberto, setModalCadastroAberto] = useState(false);
 
   // Cadastro de Motoboy
   const [nome, setNome] = useState('');
@@ -71,6 +75,7 @@ export function MonitorDeliveryTab({
         setVeiculo('');
         setPlaca('');
         setTelefone('');
+        setModalCadastroAberto(false);
         await onAtualizar();
       }
     } finally {
@@ -92,10 +97,10 @@ export function MonitorDeliveryTab({
       if (res.ok) {
         const notif = await notificarMotoboyDespachoWhatsApp(empresa, moto, ped);
         if (notif.ok && notif.viaApi) {
-          onNotify(`🛵 Pedido #${ped.pedido} expedido! WhatsApp enviado para ${nomeEntregador}.`, 'success');
+          onNotify(`ðŸ›µ Pedido #${ped.pedido} expedido! WhatsApp enviado para ${nomeEntregador}.`, 'success');
         } else if (notif.waUrl) {
           window.open(notif.waUrl, '_blank', 'noopener,noreferrer');
-          onNotify(`🛵 Pedido #${ped.pedido} expedido! Abrindo WhatsApp para ${nomeEntregador}.`, 'success');
+          onNotify(`ðŸ›µ Pedido #${ped.pedido} expedido! Abrindo WhatsApp para ${nomeEntregador}.`, 'success');
         } else {
           onNotify(res.msg, 'success');
         }
@@ -117,6 +122,230 @@ export function MonitorDeliveryTab({
     } finally {
       setBusy(false);
     }
+  }
+
+  if (somenteCadastro) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <h3 style={{ fontSize: 16, display: 'flex', alignItems: 'center', gap: 8 }}>
+              <Bike size={18} color="#38bdf8" />
+              <span>🛵 Gestão de Motoboys</span>
+            </h3>
+            {cardMotoboyAtivo && (
+              <button type="button" className="btn btn-xs" onClick={() => setCardMotoboyAtivo(null)}>
+                Fechar Lista
+              </button>
+            )}
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
+            <button
+              type="button"
+              className="panel-card"
+              style={{
+                cursor: 'pointer',
+                textAlign: 'left',
+                padding: '14px 16px',
+                borderColor: cardMotoboyAtivo === 'em_rota' ? '#38bdf8' : 'rgba(56, 189, 248, 0.35)',
+                background: cardMotoboyAtivo === 'em_rota' ? 'rgba(56, 189, 248, 0.18)' : 'rgba(15, 23, 42, 0.55)'
+              }}
+              onClick={() => setCardMotoboyAtivo(cardMotoboyAtivo === 'em_rota' ? null : 'em_rota')}
+            >
+              <div style={{ fontWeight: 800, fontSize: 14, color: '#bae6fd' }}>
+                🛵 Em Rota ({emRota.length})
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                Motoboys e pedidos em entrega
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className="panel-card"
+              style={{
+                cursor: 'pointer',
+                textAlign: 'left',
+                padding: '14px 16px',
+                borderColor: 'rgba(16, 185, 129, 0.4)',
+                background: 'rgba(15, 23, 42, 0.55)'
+              }}
+              onClick={() => setModalCadastroAberto(true)}
+            >
+              <div style={{ fontWeight: 800, fontSize: 14, color: '#6ee7b7' }}>➕ Cadastrar Motoboy</div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                Abrir janela de novo cadastro
+              </div>
+            </button>
+
+            <button
+              type="button"
+              className="panel-card"
+              style={{
+                cursor: 'pointer',
+                textAlign: 'left',
+                padding: '14px 16px',
+                borderColor: cardMotoboyAtivo === 'cadastrados' ? '#a78bfa' : 'rgba(167, 139, 250, 0.35)',
+                background: cardMotoboyAtivo === 'cadastrados' ? 'rgba(139, 92, 246, 0.2)' : 'rgba(15, 23, 42, 0.55)'
+              }}
+              onClick={() => setCardMotoboyAtivo(cardMotoboyAtivo === 'cadastrados' ? null : 'cadastrados')}
+            >
+              <div style={{ fontWeight: 800, fontSize: 14, color: '#e9d5ff' }}>
+                👥 Motoboys Cadastrados ({motoboys.length})
+              </div>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                Ver lista completa da equipe
+              </div>
+            </button>
+          </div>
+        </div>
+
+        {cardMotoboyAtivo === 'em_rota' && (
+          <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <h4 style={{ fontSize: 15, color: '#38bdf8' }}>🛵 Motoboys em Rota ({emRota.length})</h4>
+            {emRota.map((ped) => (
+              <button
+                key={ped.id}
+                type="button"
+                className="panel-card"
+                style={{
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  padding: 12,
+                  borderColor: 'rgba(56, 189, 248, 0.35)',
+                  background: 'rgba(15, 23, 42, 0.55)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 8
+                }}
+                onClick={() => onIrParaPedidoDelivery?.(ped.id)}
+              >
+                <div>
+                  <div style={{ fontWeight: 700, color: '#f8fafc' }}>
+                    🛵 {ped.entregador || 'Motoboy'} — Pedido #{ped.pedido || ped.id} ({ped.cliente})
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                    ðŸ“ {ped.endereco || '-'} â€¢ Total: {formatarMoeda(ped.total)}
+                  </div>
+                </div>
+                <span className="badge badge-purple">Abrir no Delivery →</span>
+              </button>
+            ))}
+            {emRota.length === 0 && (
+              <div style={{ textAlign: 'center', padding: 18, color: 'var(--text-muted)' }}>
+                Nenhum motoboy em rota no momento.
+              </div>
+            )}
+          </div>
+        )}
+
+        {cardMotoboyAtivo === 'cadastrados' && (
+          <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <h4 style={{ fontSize: 15 }}>👥 Motoboys Cadastrados ({motoboys.length})</h4>
+            {motoboys.length > 0 ? (
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>ID</th>
+                      <th>Nome / Apelido</th>
+                      <th>Veículo</th>
+                      <th>Placa</th>
+                      <th>Telefone</th>
+                      <th style={{ textAlign: 'right' }}>Ação</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {motoboys.map((m) => (
+                      <tr key={m.id}>
+                        <td><code>{m.id}</code></td>
+                        <td><strong>{m.nome}</strong> {m.apelido ? `(${m.apelido})` : ''}</td>
+                        <td>{m.veiculo || '-'}</td>
+                        <td><code>{m.placa || '-'}</code></td>
+                        <td>{m.telefone}</td>
+                        <td style={{ textAlign: 'right' }}>
+                          <button
+                            type="button"
+                            className="btn btn-xs btn-danger"
+                            disabled={busy}
+                            onClick={async () => {
+                              setBusy(true);
+                              try {
+                                const r = await excluirMotoboyEmpresa(sessao, m.id);
+                                onNotify(r.msg, 'info');
+                                await onAtualizar();
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <div style={{ textAlign: 'center', padding: 18, color: 'var(--text-muted)' }}>
+                Nenhum motoboy cadastrado ainda. Clique em "Cadastrar Motoboy".
+              </div>
+            )}
+          </div>
+        )}
+
+        {modalCadastroAberto && (
+          <div className="modal-overlay">
+            <div className="panel-card" style={{ maxWidth: 480, width: '100%', borderColor: 'var(--border-accent)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+                <h4 style={{ fontSize: 16 }}>🛵 Cadastrar Motoboy</h4>
+                <button type="button" className="btn btn-xs" onClick={() => setModalCadastroAberto(false)}>
+                  <X size={14} />
+                </button>
+              </div>
+              <form onSubmit={handleSalvarMotoboy} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <div>
+                  <label className="field-label">Nome *</label>
+                  <input className="field-input" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex: Carlos Silva" required />
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <div>
+                    <label className="field-label">Apelido</label>
+                    <input className="field-input" value={apelido} onChange={(e) => setApelido(e.target.value)} placeholder="Ex: Carlão" />
+                  </div>
+                  <div>
+                    <label className="field-label">Telefone (WhatsApp) *</label>
+                    <input className="field-input" value={telefone} onChange={(e) => setTelefone(formatarTelefoneBr(e.target.value))} placeholder="(71) 99999-9999" required />
+                  </div>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                  <div>
+                    <label className="field-label">Veículo</label>
+                    <input className="field-input" value={veiculo} onChange={(e) => setVeiculo(e.target.value)} placeholder="Ex: Honda CG 160" />
+                  </div>
+                  <div>
+                    <label className="field-label">Placa</label>
+                    <input className="field-input" value={placa} onChange={(e) => setPlaca(e.target.value.toUpperCase())} placeholder="Ex: ABC1D23" />
+                  </div>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
+                  <button type="button" className="btn" onClick={() => setModalCadastroAberto(false)} disabled={busy}>
+                    Cancelar
+                  </button>
+                  <button type="submit" className="btn btn-success" disabled={busy}>
+                    <Plus size={14} /> Salvar Motoboy
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+      </div>
+    );
   }
 
   return (
@@ -223,9 +452,9 @@ export function MonitorDeliveryTab({
 
       {!somenteCadastro && (
         <div className="grid-2">
-        {/* COLUNA 1: DISPONÍVEIS PARA EXPEDIÇÃO */}
+        {/* COLUNA 1: DISPONÃVEIS PARA EXPEDIÃ‡ÃƒO */}
         <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <h4 style={{ fontSize: 15, color: '#fbbf24' }}>📦 Disponíveis para Entrega ({disponiveis.length})</h4>
+          <h4 style={{ fontSize: 15, color: '#fbbf24' }}>ðŸ“¦ DisponÃ­veis para Entrega ({disponiveis.length})</h4>
           {disponiveis.map((ped) => {
             const matchMaps = String(ped.observacoes || '').match(/https?:\/\/(?:maps\.google\.com|www\.google\.com\/maps|maps\.app\.goo\.gl)\S+/i);
             return (
@@ -292,7 +521,7 @@ export function MonitorDeliveryTab({
 
         {/* COLUNA 2: EM ROTA COM MOTOBOY */}
         <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <h4 style={{ fontSize: 15, color: '#38bdf8' }}>🛵 Em Rota de Entrega ({emRota.length})</h4>
+          <h4 style={{ fontSize: 15, color: '#38bdf8' }}>ðŸ›µ Em Rota de Entrega ({emRota.length})</h4>
           {emRota.map((ped) => (
             <div
               key={ped.id}
@@ -307,15 +536,15 @@ export function MonitorDeliveryTab({
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <strong style={{ fontSize: 14 }}>#{ped.pedido || ped.id} — {ped.cliente}</strong>
+                <strong style={{ fontSize: 14 }}>#{ped.pedido || ped.id} â€” {ped.cliente}</strong>
                 <span className="badge badge-purple">EM ROTA</span>
               </div>
               <div style={{ fontSize: 12.5, color: '#bae6fd' }}>
                 <UserCheck size={13} style={{ display: 'inline', marginRight: 4 }} />
-                Motoboy: <strong>{ped.entregador || 'Não informado'}</strong> • Taxa: {formatarMoeda(ped.taxa_entrega)}
+                Motoboy: <strong>{ped.entregador || 'Não informado'}</strong> ⬢ Taxa: {formatarMoeda(ped.taxa_entrega)}
               </div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                📍 {ped.endereco || '-'} • Total: <strong>{formatarMoeda(ped.total)}</strong> ({ped.forma_pagamento})
+                ðŸ“ {ped.endereco || '-'} â€¢ Total: <strong>{formatarMoeda(ped.total)}</strong> ({ped.forma_pagamento})
               </div>
               <div>
                 <button
