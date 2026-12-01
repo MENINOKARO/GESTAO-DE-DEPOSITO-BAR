@@ -85,6 +85,7 @@ type AbaAtiva =
   | 'financeiro'
   | 'clientes'
   | 'equipe'
+  | 'motoboys'
   | 'central'
   | 'relatorios'
   | 'config'
@@ -473,6 +474,9 @@ export function App() {
 
   const perfil = String(sessao.usuario.perfil || '').trim().toUpperCase();
   const isOperador = perfil === 'VENDEDOR';
+  const isMonitorPreparo = perfil === 'MONITOR_PREPARO';
+  const isMonitorDelivery = perfil === 'MONITOR_DELIVERY';
+  const isModoMonitorExclusivo = isMonitorPreparo || isMonitorDelivery;
   const isDonoOuAdmin = perfil === 'DONO' || perfil === 'ADMIN';
   const isAdmin = perfil === 'ADMIN';
   const unidadeAtivaResumo = sessao.unidades.find((u) => u.id === sessao.unidadeAtivaId);
@@ -598,6 +602,7 @@ export function App() {
     relatorios: '📄 Relatórios PDF',
     clientes: '👤 Clientes',
     equipe: '👥 Equipe',
+    motoboys: '🛵 Motoboys',
     config: '⚙️ Configuração',
     master: '👑 Master SaaS'
   };
@@ -612,6 +617,7 @@ export function App() {
         obrigacoesPendentesCount={obrigacoesUrgentesCount}
         podeVerFinanceiro={!isOperador && (!isAdmin || modoSuporteAdmin)}
         isMasterAdminMode={isAdmin && !modoSuporteAdmin}
+        somenteMonitor={isModoMonitorExclusivo}
         linkExternoPlanilhaOuDrive={isAdmin && !modoSuporteAdmin ? '' : linkExterno}
         mobileMenuOpen={mobileMenuOpen}
         onToggleMobileMenu={() => setMobileMenuOpen((v) => !v)}
@@ -685,7 +691,7 @@ export function App() {
       )}
 
       {/* FAIXA SUPERIOR FIXA DE 6 KPIS CLICÁVEIS (EXIBIDA NA PÁGINA INICIAL / PANORAMA) */}
-      {snapshot && (!isAdmin || modoSuporteAdmin) && (abaAtiva === 'pdv' || abaAtiva === 'dashboard') && (
+      {snapshot && !isModoMonitorExclusivo && (!isAdmin || modoSuporteAdmin) && (abaAtiva === 'pdv' || abaAtiva === 'dashboard') && (
         <section className="kpi-ribbon-6 no-print">
           <button
             type="button"
@@ -778,16 +784,16 @@ export function App() {
 
       <div
         className="saas-workspace"
-        style={abaAtiva === 'monitor' ? { gridTemplateColumns: '1fr' } : undefined}
+        style={abaAtiva === 'monitor' || isModoMonitorExclusivo ? { gridTemplateColumns: '1fr' } : undefined}
       >
-        {abaAtiva !== 'monitor' && mobileMenuOpen && (
+        {!isModoMonitorExclusivo && abaAtiva !== 'monitor' && mobileMenuOpen && (
           <div
             className="mobile-sidebar-backdrop no-print"
             onClick={() => setMobileMenuOpen(false)}
             aria-hidden="true"
           />
         )}
-        {abaAtiva !== 'monitor' && (
+        {!isModoMonitorExclusivo && abaAtiva !== 'monitor' && (
         <nav
           className={`nav-tabs no-print ${mobileMenuOpen ? 'mobile-open' : ''}`}
           onClick={(e) => {
@@ -935,6 +941,14 @@ export function App() {
                 <Users size={16} /> <span>Equipe</span>
               </button>
 
+              <button
+                type="button"
+                className={`nav-tab-btn ${abaAtiva === 'motoboys' ? 'active' : ''}`}
+                onClick={() => setAbaAtiva('motoboys')}
+              >
+                <Bike size={16} /> <span>Motoboys</span>
+              </button>
+
               {isDonoOuAdmin && (!isAdmin || modoSuporteAdmin) && (
                 <button
                   type="button"
@@ -1027,6 +1041,23 @@ export function App() {
             <div className="panel-card" style={{ textAlign: 'center', padding: 40, color: 'var(--text-muted)' }}>
               Carregando dados em tempo real...
             </div>
+          ) : isMonitorPreparo && snapshot ? (
+            <MonitorTab
+              sessao={sessao}
+              comandas={snapshot.comandas}
+              deliverys={snapshot.delivery}
+              onNotify={notify}
+              onVoltarSistema={() => {}}
+            />
+          ) : isMonitorDelivery && snapshot ? (
+            <MonitorDeliveryTab
+              sessao={sessao}
+              empresa={snapshot.empresa}
+              pedidos={snapshot.delivery}
+              motoboys={snapshot.motoboys || []}
+              onNotify={notify}
+              onAtualizar={() => carregarDados(sessao)}
+            />
           ) : (
             <>
               {abaAtiva === 'pdv' && (
@@ -1066,6 +1097,7 @@ export function App() {
                   motoboys={snapshot.motoboys || []}
                   permitirEstoqueNegativo={permitirEstoqueNegativo}
                   taxaDeliveryPadrao={snapshot.configsExtras.taxaDeliveryPadrao || 0}
+                  onIrAba={(aba) => setAbaAtiva(aba)}
                   onNotify={notify}
                   onAtualizar={() => carregarDados(sessao)}
                 />
@@ -1077,6 +1109,18 @@ export function App() {
                   empresa={snapshot.empresa}
                   pedidos={snapshot.delivery}
                   motoboys={snapshot.motoboys || []}
+                  onNotify={notify}
+                  onAtualizar={() => carregarDados(sessao)}
+                />
+              )}
+
+              {abaAtiva === 'motoboys' && (
+                <MonitorDeliveryTab
+                  sessao={sessao}
+                  empresa={snapshot.empresa}
+                  pedidos={snapshot.delivery}
+                  motoboys={snapshot.motoboys || []}
+                  somenteCadastro
                   onNotify={notify}
                   onAtualizar={() => carregarDados(sessao)}
                 />

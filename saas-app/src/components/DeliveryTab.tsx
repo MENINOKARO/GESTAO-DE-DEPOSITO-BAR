@@ -53,6 +53,7 @@ interface DeliveryTabProps {
   motoboys?: Motoboy[];
   permitirEstoqueNegativo: boolean;
   taxaDeliveryPadrao?: number;
+  onIrAba?: (aba: 'monitor' | 'monitor_delivery') => void;
   onNotify: (texto: string, tipo?: 'success' | 'error' | 'warning' | 'info') => void;
   onAtualizar: () => Promise<void>;
 }
@@ -79,6 +80,7 @@ export function DeliveryTab({
   motoboys = [],
   permitirEstoqueNegativo,
   taxaDeliveryPadrao = 0,
+  onIrAba,
   onNotify,
   onAtualizar
 }: DeliveryTabProps) {
@@ -324,8 +326,77 @@ export function DeliveryTab({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      {/* ATALHOS RÁPIDOS DO MÓDULO DELIVERY */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
+        <button
+          type="button"
+          className="panel-card"
+          style={{
+            cursor: 'pointer',
+            textAlign: 'left',
+            padding: '12px 14px',
+            borderColor: 'rgba(139, 92, 246, 0.45)',
+            background: 'rgba(139, 92, 246, 0.10)'
+          }}
+          onClick={() => document.getElementById('delivery-novo-pedido')?.scrollIntoView({ behavior: 'smooth' })}
+        >
+          <div style={{ fontWeight: 800, fontSize: 13.5, color: '#e9d5ff' }}>➕ Novo Pedido</div>
+          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Lançar entrega manual</div>
+        </button>
+
+        <button
+          type="button"
+          className="panel-card"
+          style={{
+            cursor: 'pointer',
+            textAlign: 'left',
+            padding: '12px 14px',
+            borderColor: 'rgba(251, 191, 36, 0.45)',
+            background: 'rgba(251, 191, 36, 0.08)'
+          }}
+          onClick={() => document.getElementById('delivery-fila-pedidos')?.scrollIntoView({ behavior: 'smooth' })}
+        >
+          <div style={{ fontWeight: 800, fontSize: 13.5, color: '#fde68a' }}>
+            📋 Fila de Pedidos ({pedidosPendentes.length})
+          </div>
+          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Ver pedidos em andamento</div>
+        </button>
+
+        <button
+          type="button"
+          className="panel-card"
+          style={{
+            cursor: 'pointer',
+            textAlign: 'left',
+            padding: '12px 14px',
+            borderColor: 'rgba(16, 185, 129, 0.45)',
+            background: 'rgba(16, 185, 129, 0.08)'
+          }}
+          onClick={() => onIrAba?.('monitor')}
+        >
+          <div style={{ fontWeight: 800, fontSize: 13.5, color: '#6ee7b7' }}>🖥️ Monitor Preparo</div>
+          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Tela da produção</div>
+        </button>
+
+        <button
+          type="button"
+          className="panel-card"
+          style={{
+            cursor: 'pointer',
+            textAlign: 'left',
+            padding: '12px 14px',
+            borderColor: 'rgba(56, 189, 248, 0.45)',
+            background: 'rgba(56, 189, 248, 0.08)'
+          }}
+          onClick={() => onIrAba?.('monitor_delivery')}
+        >
+          <div style={{ fontWeight: 800, fontSize: 13.5, color: '#bae6fd' }}>🛵 Monitor Delivery</div>
+          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>Expedição e motoboys</div>
+        </button>
+      </div>
+
       {/* NOVO PEDIDO DELIVERY */}
-      <div className="panel-card">
+      <div id="delivery-novo-pedido" className="panel-card">
         <h3 style={{ fontSize: 16, marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8 }}>
           <Bike size={18} color="#c4b5fd" />
           <span>🛵 Novo Pedido Delivery</span>
@@ -618,7 +689,7 @@ export function DeliveryTab({
       </div>
 
       {/* PIPELINE DE ENTREGA */}
-      <div className="panel-card">
+      <div id="delivery-fila-pedidos" className="panel-card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
           <h3 style={{ fontSize: 16 }}>
             📋 Fila de Pedidos Delivery ({pedidosExibidos.length})

@@ -973,8 +973,11 @@ function migrarTudoPlanilhaParaSupabase(silencioso) {
       });
 
       const usrPorId = {};
+      const usrPorNomePerfil = {};
       usrSupaLista.forEach(u => {
         usrPorId[String(u.id)] = u;
+        const npKey = normalizarTextoChave(u.nome) + '|' + String(u.perfil || 'VENDEDOR').toUpperCase();
+        if (npKey && !usrPorNomePerfil[npKey]) usrPorNomePerfil[npKey] = u;
       });
 
       for (let i = 1; i < dadosUser.length; i++) {
@@ -987,7 +990,13 @@ function migrarTudoPlanilhaParaSupabase(silencioso) {
         let perfilU = String(dadosUser[i][4] || 'VENDEDOR').toUpperCase().trim();
         if (perfilU === 'ADMIN') perfilU = 'DONO';
         if (perfilU === 'GERENCIAL') perfilU = 'GERENTE';
-        if (['DONO', 'GERENTE', 'VENDEDOR'].indexOf(perfilU) === -1) perfilU = 'VENDEDOR';
+        if (['DONO', 'GERENTE', 'VENDEDOR', 'MONITOR_PREPARO', 'MONITOR_DELIVERY'].indexOf(perfilU) === -1) perfilU = 'VENDEDOR';
+
+        // Evita reinserir linha antiga da planilha que já foi higienizada para USR-0001 no Supabase
+        const npKeyRow = normalizarTextoChave(nomeU) + '|' + perfilU;
+        if (!usrPorId[uId] && usrPorNomePerfil[npKeyRow]) {
+          continue;
+        }
 
         const ativoRaw = String(dadosUser[i][5] || 'SIM').toUpperCase().trim();
         const ativoU = ativoRaw === 'SIM' || ativoRaw === 'TRUE' || ativoRaw === 'ATIVO';
@@ -2073,16 +2082,16 @@ function sincronizarSupabaseParaPlanilha(silencioso) {
     // 3B. MOTOBOYS (CRIA ABA AUTOMATICAMENTE E SINCRONIZA)
     // ------------------------------------------------------------------
     try {
+      let shMoto = ss.getSheetByName('MOTOBOYS');
+      if (!shMoto) {
+        shMoto = ss.insertSheet('MOTOBOYS');
+        shMoto.appendRow(['ID', 'NOME', 'APELIDO', 'VEICULO', 'PLACA', 'TELEFONE', 'ATIVO']);
+      }
       const chaveMoto = 'MOTOBOYS_' + String(empresaId || '').toUpperCase();
       const rawMoto = cfgAplicar[chaveMoto] || cfgAplicar.MOTOBOYS || '';
       if (rawMoto) {
         const listaMoto = JSON.parse(rawMoto);
         if (Array.isArray(listaMoto)) {
-          let shMoto = ss.getSheetByName('MOTOBOYS');
-          if (!shMoto) {
-            shMoto = ss.insertSheet('MOTOBOYS');
-            shMoto.appendRow(['ID', 'NOME', 'APELIDO', 'VEICULO', 'PLACA', 'TELEFONE', 'ATIVO']);
-          }
           const valsMoto = shMoto.getDataRange().getValues();
           const hdrMoto = valsMoto[0] ? valsMoto[0].map(h => String(h || '').trim().toUpperCase()) : ['ID', 'NOME', 'APELIDO', 'VEICULO', 'PLACA', 'TELEFONE', 'ATIVO'];
           if (shMoto.getLastRow() > 1) {
@@ -2700,28 +2709,25 @@ function sincronizarSupabaseParaPlanilha(silencioso) {
           Object.assign(contatosUsrSupaMap, JSON.parse(String(usrCfgRows[0].valor)) || {});
         }
       } catch (eUsrCfg) {}
-      const idxU = {};
-      for (let i = 1; i < dU.length; i++) {
-        const idu = String(dU[i][0] || '').trim();
-        if (idu) idxU[idu] = i + 1;
-      }
+      // Remove linhas duplicadas/órfãs da aba USUARIOS mantendo 100% espelhado com Supabase
+      const vistosNomeU = new Set();
+      const usuariosUnicos = [];
       usuariosSupa.forEach(u => {
         if (!u.id || u.id === 'U-ADMIN-01' || u.perfil === 'ADMIN') return;
-        const rowU = idxU[u.id];
-        const ativoTxt = u.ativo !== false ? 'SIM' : 'NÃO';
-        const extraU = contatosUsrSupaMap[u.id] || {};
-        const tgIdU = String(u.telegram_chat_id || extraU.telegram_chat_id || '').trim();
-        const zapIdU = String(extraU.whatsapp_id || '').trim();
-        if (rowU) {
-          shUser.getRange(rowU, 2).setValue(u.nome);
-          shUser.getRange(rowU, 3).setValue(u.email || '');
-          if (u.senha_hash) shUser.getRange(rowU, 4).setValue(u.senha_hash);
-          shUser.getRange(rowU, 5).setValue(u.perfil);
-          shUser.getRange(rowU, 6).setValue(ativoTxt);
-          if (u.ultimo_acesso) shUser.getRange(rowU, 8).setValue(parseDataSeguraSheet(u.ultimo_acesso));
-          if (tgIdU) shUser.getRange(rowU, 9).setValue(tgIdU);
-          if (zapIdU) shUser.getRange(rowU, 10).setValue(zapIdU);
-        } else {
+        const kUnq = String(u.username || u.nome || u.id).trim().toLowerCase();
+        if (vistosNomeU.has(kUnq)) return;
+        vistosNomeU.add(kUnq);
+        usuariosUnicos.push(u);
+      });
+      if (usuariosUnicos.length > 0) {
+        if (shUser.getLastRow() > 1) {
+          shUser.deleteRows(2, shUser.getLastRow() - 1);
+        }
+        usuariosUnicos.forEach(u => {
+          const ativoTxt = u.ativo !== false ? 'SIM' : 'NÃO';
+          const extraU = contatosUsrSupaMap[u.id] || {};
+          const tgIdU = String(u.telegram_chat_id || extraU.telegram_chat_id || '').trim();
+          const zapIdU = String(extraU.whatsapp_id || '').trim();
           shUser.appendRow([
             u.id,
             u.nome,
@@ -2735,8 +2741,8 @@ function sincronizarSupabaseParaPlanilha(silencioso) {
             zapIdU
           ]);
           atualizados.usuarios++;
-        }
-      });
+        });
+      }
     }
 
     // ------------------------------------------------------------------

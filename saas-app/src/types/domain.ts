@@ -1,4 +1,4 @@
-export type PerfilUsuario = 'ADMIN' | 'DONO' | 'GERENTE' | 'VENDEDOR';
+export type PerfilUsuario = 'ADMIN' | 'DONO' | 'GERENTE' | 'VENDEDOR' | 'MONITOR_PREPARO' | 'MONITOR_DELIVERY';
 export type TipoUnidade = 'MATRIZ' | 'FILIAL';
 export type PlanoSaas = 'START' | 'PRO' | 'ENTERPRISE';
 export type StatusAssinatura = 'TRIAL' | 'ATIVO' | 'INADIMPLENTE' | 'BLOQUEADO';

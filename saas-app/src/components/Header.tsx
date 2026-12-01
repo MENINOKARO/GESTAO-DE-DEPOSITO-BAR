@@ -22,6 +22,7 @@ interface HeaderProps {
   obrigacoesPendentesCount: number;
   podeVerFinanceiro: boolean;
   isMasterAdminMode?: boolean;
+  somenteMonitor?: boolean;
   linkExternoPlanilhaOuDrive?: string;
   mobileMenuOpen?: boolean;
   onToggleMobileMenu?: () => void;
@@ -41,6 +42,7 @@ export function Header({
   obrigacoesPendentesCount,
   podeVerFinanceiro,
   isMasterAdminMode = false,
+  somenteMonitor = false,
   linkExternoPlanilhaOuDrive,
   mobileMenuOpen = false,
   onToggleMobileMenu,
@@ -115,7 +117,7 @@ export function Header({
       </div>
 
       <div className="header-actions">
-        {mostrarSeletorUnidade && (
+        {!somenteMonitor && mostrarSeletorUnidade && (
           <div id="containerSeletorUnidade" className="unit-selector-box" title="Alternar Unidade / Filial">
             <Building2 size={15} color="#c4b5fd" />
             <select
@@ -132,7 +134,7 @@ export function Header({
           </div>
         )}
 
-        {podeVerFinanceiro && obrigacoesPendentesCount > 0 && (
+        {!somenteMonitor && podeVerFinanceiro && obrigacoesPendentesCount > 0 && (
           <button
             type="button"
             className="status-chip"
@@ -150,7 +152,7 @@ export function Header({
           </button>
         )}
 
-        {!isVendedor && linkPlanilhaDrive && (
+        {!somenteMonitor && !isVendedor && linkPlanilhaDrive && (
           <a
             href={linkPlanilhaDrive}
             target="_blank"
@@ -183,7 +185,7 @@ export function Header({
           <span style={{ fontVariantNumeric: 'tabular-nums' }}>{horaAtual}</span>
         </div>
 
-        {isVendedor ? (
+        {!somenteMonitor && (isVendedor ? (
           <div className="status-chip" title="Sistema conectado">
             <span className="status-dot ok" />
             <span>Conectado</span>
@@ -214,35 +216,39 @@ export function Header({
               </button>
             )}
           </>
+        ))}
+
+        {!somenteMonitor && (
+          <div className="status-chip" style={{ borderColor: 'var(--border-accent)' }}>
+            <strong style={{ color: '#f8fafc' }}>{sessao.usuario.nome}</strong>
+            <span className="badge badge-purple" style={{ fontSize: 10 }}>
+              {sessao.usuario.perfil}
+            </span>
+          </div>
         )}
 
-        <div className="status-chip" style={{ borderColor: 'var(--border-accent)' }}>
-          <strong style={{ color: '#f8fafc' }}>{sessao.usuario.nome}</strong>
-          <span className="badge badge-purple" style={{ fontSize: 10 }}>
-            {sessao.usuario.perfil}
-          </span>
-        </div>
-
-        <button
-          type="button"
-          className="status-chip"
-          onClick={onSincronizar}
-          disabled={sincronizando}
-          title={
-            statusSync.ultimaSincronizacao
-              ? `Sincronizar agora (última: ${statusSync.ultimaSincronizacao})`
-              : 'Sincronizar dados do painel'
-          }
-          style={{
-            cursor: sincronizando ? 'wait' : 'pointer',
-            background: 'linear-gradient(135deg, rgba(2, 132, 199, 0.88), rgba(3, 105, 161, 0.88))',
-            borderColor: '#0284c7',
-            color: '#ffffff'
-          }}
-        >
-          <RefreshCw size={13} className={sincronizando ? 'spin-icon' : ''} />
-          <span>{sincronizando ? 'Sincronizando...' : 'Sincronizar'}</span>
-        </button>
+        {!somenteMonitor && (
+          <button
+            type="button"
+            className="status-chip"
+            onClick={onSincronizar}
+            disabled={sincronizando}
+            title={
+              statusSync.ultimaSincronizacao
+                ? `Sincronizar agora (última: ${statusSync.ultimaSincronizacao})`
+                : 'Sincronizar dados do painel'
+            }
+            style={{
+              cursor: sincronizando ? 'wait' : 'pointer',
+              background: 'linear-gradient(135deg, rgba(2, 132, 199, 0.88), rgba(3, 105, 161, 0.88))',
+              borderColor: '#0284c7',
+              color: '#ffffff'
+            }}
+          >
+            <RefreshCw size={13} className={sincronizando ? 'spin-icon' : ''} />
+            <span>{sincronizando ? 'Sincronizando...' : 'Sincronizar'}</span>
+          </button>
+        )}
 
         <button type="button" className="btn btn-danger" onClick={onSair} style={{ padding: '7px 12px' }}>
           <LogOut size={14} />

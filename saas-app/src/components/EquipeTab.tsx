@@ -329,6 +329,8 @@ export function EquipeTab({ sessao, usuarios, onNotify, onAtualizar }: EquipeTab
                   <option value="VENDEDOR">Vendedor / Operador</option>
                   {isDonoOuAdmin && <option value="GERENTE">Gerente</option>}
                   {isDonoOuAdmin && <option value="DONO">Dono / Sócio</option>}
+                  {isDonoOuAdmin && <option value="MONITOR_PREPARO">Monitor Preparo (Tela Produção)</option>}
+                  {isDonoOuAdmin && <option value="MONITOR_DELIVERY">Monitor Delivery (Tela Expedição)</option>}
                 </select>
               </div>
               <div>
@@ -546,6 +548,8 @@ export function EquipeTab({ sessao, usuarios, onNotify, onAtualizar }: EquipeTab
                     <option value="VENDEDOR">Vendedor / Operador</option>
                     {isDonoOuAdmin && <option value="GERENTE">Gerente</option>}
                     {isDonoOuAdmin && <option value="DONO">Dono / Sócio</option>}
+                    {isDonoOuAdmin && <option value="MONITOR_PREPARO">Monitor Preparo (Tela Produção)</option>}
+                    {isDonoOuAdmin && <option value="MONITOR_DELIVERY">Monitor Delivery (Tela Expedição)</option>}
                   </select>
                 </div>
 

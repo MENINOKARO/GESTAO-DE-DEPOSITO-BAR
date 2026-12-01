@@ -1387,7 +1387,13 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
         whatsapp_id: u.whatsapp_id || extra.whatsapp_id || ''
       };
     });
-    const tinhaUsuarioGenerico = usuariosMesclados.some(
+    const usuariosSemDuplicados = await deduplicarUsuariosEmpresa(
+      client,
+      empId,
+      usuariosMesclados,
+      sessao.usuario.id
+    );
+    const tinhaUsuarioGenerico = usuariosSemDuplicados.some(
       (u) =>
         u.perfil !== 'ADMIN' &&
         u.id !== sessao.usuario.id &&
@@ -1396,7 +1402,7 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
     const usuariosHigienizados = await higienizarIdsUsuariosGenericos(
       client,
       empId,
-      usuariosMesclados,
+      usuariosSemDuplicados,
       sessao.usuario.id
     );
     const clientesBrutos = (cliRes.data || []) as Cliente[];
@@ -1777,6 +1783,52 @@ async function higienizarIdsProdutosGenericos(
     saveLocalDb(db);
   }
   return atualizados;
+}
+
+async function deduplicarUsuariosEmpresa(
+  client: ReturnType<typeof getTenantSupabaseClient>,
+  empId: string,
+  usuarios: Usuario[],
+  sessaoUsuarioId: string
+): Promise<Usuario[]> {
+  if (usuarios.length <= 1) return usuarios;
+  const ordenados = [...usuarios].sort((a, b) => {
+    const aLogado = a.id === sessaoUsuarioId ? 1 : 0;
+    const bLogado = b.id === sessaoUsuarioId ? 1 : 0;
+    if (aLogado !== bLogado) return bLogado - aLogado;
+    const aPadrao = /^USR-\d{4,}$/i.test(a.id) ? 1 : 0;
+    const bPadrao = /^USR-\d{4,}$/i.test(b.id) ? 1 : 0;
+    if (aPadrao !== bPadrao) return bPadrao - aPadrao;
+    return a.id.localeCompare(b.id);
+  });
+
+  const vistos = new Set<string>();
+  const unicos: Usuario[] = [];
+  const idsRemover: string[] = [];
+
+  for (const u of ordenados) {
+    if (u.perfil === 'ADMIN' || u.id === sessaoUsuarioId) {
+      const kAdm = `${String(u.nome || '').trim().toLowerCase()}|${u.perfil}`;
+      vistos.add(kAdm);
+      unicos.push(u);
+      continue;
+    }
+    const chave = `${String(u.nome || u.username || u.id).trim().toLowerCase()}|${String(u.perfil || '').toUpperCase()}`;
+    if (vistos.has(chave)) {
+      idsRemover.push(u.id);
+    } else {
+      vistos.add(chave);
+      unicos.push(u);
+    }
+  }
+
+  if (idsRemover.length > 0 && client) {
+    for (let i = 0; i < idsRemover.length; i += 20) {
+      const lote = idsRemover.slice(i, i + 20);
+      await client.from('usuarios').delete().eq('empresa_id', empId).in('id', lote);
+    }
+  }
+  return unicos;
 }
 
 async function higienizarIdsUsuariosGenericos(

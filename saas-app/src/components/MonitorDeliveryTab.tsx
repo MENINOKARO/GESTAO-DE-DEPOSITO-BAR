@@ -14,6 +14,7 @@ interface MonitorDeliveryTabProps {
   empresa: Empresa;
   pedidos: DeliveryPedido[];
   motoboys: Motoboy[];
+  somenteCadastro?: boolean;
   onNotify: (msg: string, tipo?: 'success' | 'error' | 'warning' | 'info') => void;
   onAtualizar: () => Promise<void>;
 }
@@ -23,12 +24,13 @@ export function MonitorDeliveryTab({
   empresa,
   pedidos,
   motoboys,
+  somenteCadastro = false,
   onNotify,
   onAtualizar
 }: MonitorDeliveryTabProps) {
   const [busy, setBusy] = useState(false);
   const [motoboyPorPedido, setMotoboyPorPedido] = useState<Record<string, string>>({});
-  const [mostrarCadastro, setMostrarCadastro] = useState(false);
+  const [mostrarCadastro, setMostrarCadastro] = useState(somenteCadastro);
 
   // Cadastro de Motoboy
   const [nome, setNome] = useState('');
@@ -219,7 +221,8 @@ export function MonitorDeliveryTab({
         </div>
       )}
 
-      <div className="grid-2">
+      {!somenteCadastro && (
+        <div className="grid-2">
         {/* COLUNA 1: DISPONÍVEIS PARA EXPEDIÇÃO */}
         <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <h4 style={{ fontSize: 15, color: '#fbbf24' }}>📦 Disponíveis para Entrega ({disponiveis.length})</h4>
@@ -333,6 +336,7 @@ export function MonitorDeliveryTab({
           )}
         </div>
       </div>
+      )}
     </div>
   );
 }

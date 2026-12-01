@@ -271,6 +271,25 @@ export function FinanceiroTab({
     return Array.from(mapa.values()).sort((a, b) => b.total - a.total);
   }, [contasPagarEnriquecidas]);
 
+  const taxasMotoboyAcumuladas = useMemo(() => {
+    const mapa = new Map<string, { motoboy: string; total: number; contas: ContaPagar[] }>();
+    for (const item of contasPagarEnriquecidas) {
+      if (item.paga || item.cancelada) continue;
+      const ehTaxa =
+        /^TXE-/i.test(String(item.conta.id || '')) ||
+        String(item.conta.categoria || '').toLowerCase().includes('entrega') ||
+        String(item.conta.descricao || '').toLowerCase().includes('taxa de entrega');
+      if (!ehTaxa) continue;
+      const motoNome = String(item.conta.fornecedor || 'Motoboy').trim() || 'Motoboy';
+      const chave = motoNome.toLowerCase();
+      const atual = mapa.get(chave) || { motoboy: motoNome, total: 0, contas: [] };
+      atual.total = Number((atual.total + (Number(item.conta.valor) || 0)).toFixed(2));
+      atual.contas.push(item.conta);
+      mapa.set(chave, atual);
+    }
+    return Array.from(mapa.values()).sort((a, b) => b.total - a.total);
+  }, [contasPagarEnriquecidas]);
+
   const contasPagarFiltradas = useMemo(() => {
     const q = buscaPagar.trim().toLowerCase();
     return contasPagarEnriquecidas
@@ -703,6 +722,63 @@ export function FinanceiroTab({
                         }
                       >
                         💸 Pagar Comissão
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {taxasMotoboyAcumuladas.length > 0 && (
+            <div
+              className="panel-card"
+              style={{
+                background: 'rgba(56, 189, 248, 0.08)',
+                borderColor: 'rgba(56, 189, 248, 0.35)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10
+              }}
+            >
+              <div style={{ fontSize: 13, fontWeight: 800, color: '#bae6fd' }}>
+                🛵 Taxas de Entrega Motoboy Acumuladas a Pagar
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                {taxasMotoboyAcumuladas.map((grp) => (
+                  <div
+                    key={grp.motoboy}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      padding: '8px 12px',
+                      borderRadius: 10,
+                      background: 'rgba(15, 23, 42, 0.75)',
+                      border: '1px solid var(--border-subtle)',
+                      flex: '1 1 260px'
+                    }}
+                  >
+                    <div>
+                      <div style={{ fontWeight: 700, fontSize: 13, color: '#f8fafc' }}>{grp.motoboy}</div>
+                      <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                        {grp.contas.length} lançamento(s) acumulado(s)
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <strong style={{ color: '#38bdf8', fontSize: 14 }}>
+                        {formatarMoeda(grp.total)}
+                      </strong>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-xs"
+                        disabled={busy}
+                        onClick={() =>
+                          abrirModalPagarComissoesAcumuladas(`Motoboy: ${grp.motoboy}`, grp.total, grp.contas)
+                        }
+                      >
+                        💸 Pagar Taxas
                       </button>
                     </div>
                   </div>
