@@ -92,7 +92,8 @@ flowchart LR
 
 | Serviço | Responsabilidade |
 | :--- | :--- |
-| `dataRepository.ts` | Camada central de dados (auth, snapshot, queries parciais, CRUDs de vendas, comandas, delivery, financeiro, estoque, clientes, equipe, motoboys e SaaS Master). |
+| `dataRepository.ts` + `repositories/*` | Barrel enxuto (15 linhas) reexportando os repositórios modulares por domínio (`authRepo`, `snapshotRepo`, `snapshotParcialRepo`, `pdvComandasRepo`, `comandasFechamentoRepo`, `deliveryRepo`, `deliveryOperacoesRepo`, `estoqueRepo`, `financeiroRepo`, `caixaRelatoriosRepo`, `clientesEquipeRepo`, `configEmpresaRepo`, `indicacoesSaasRepo`, `configMasterRepo`, `sharedRepoHelpers`, `localDbSeed`). |
+| `loggerService.ts` | Observabilidade operacional estruturada (`registrarErroOperacional`, buffer circular de 100 eventos em memória, persistência offline de erros críticos e `executarComLog`). |
 | `supabaseClient.ts` | Configuração dinâmica de URL/Anon Key, cache do `SupabaseClient` e injeção dos headers multi-tenant. |
 | `thermalPrintService.ts` | Impressão térmica multiplataforma (Web/Electron/Bluetooth/Serial COM) em 58mm/80mm e geração de extrato de pedido. |
 | `googleDriveMirrorService.ts` | Integração OAuth com Google Drive para criação de pastas/planilhas espelho e upload de PDFs/NFs. |
@@ -107,20 +108,14 @@ flowchart LR
 ## 5. Dívida Técnica, Riscos Mapeados e Plano de Evolução (Roadmap)
 
 ### Melhorias Críticas Já Aplicadas
-- **Segurança:** remoção do fallback hardcoded `'admin123'` em `autenticacao_usuarios.gs`, filtro explícito por `chave`/tenant na leitura de `public.config` em `obterSnapshotUnidade()` e criação/aplicação da migration `20261201_config_rls_multi_tenant.sql`.
+- **Segurança & Auth:** remoção do fallback hardcoded `'admin123'` em `autenticacao_usuarios.gs` e `authRepo.ts`, filtro explícito por `chave`/tenant na leitura de `public.config` em `obterSnapshotUnidade()`, migration `20261201_config_rls_multi_tenant.sql`, migration `20261202_auth_bcrypt_pgcrypto.sql` (hash bcrypt via `pgcrypto` com RPCs `autenticar_usuario` e `definir_senha_usuario` e upgrade transparente de SHA-256 legado) e `allowMixedContent` desativado em produção no `saas-app/capacitor.config.ts`.
 - **Performance:** substituição de `select('*')` por colunas explícitas em `obterSnapshotUnidade()`, janela de 7 dias para `comandas`/`delivery` fechados (com carga sob demanda em `RelatoriosTab.tsx`) e atualização incremental via `atualizarFatiaSnapshot` no `App.tsx`.
-- **Governança:** criação de `AGENTS.md` na raiz com as 5 regras oficiais do projeto.
+- **Modularização & Observabilidade:** fatiamento do antigo `dataRepository.ts` (~7.765 linhas) em repositórios modulares por domínio sob `saas-app/src/services/repositories/` (com barrel retrocompatível), criação de `loggerService.ts` e substituição de blocos `catch {}` silenciosos por `registrarErroOperacional`.
+- **Governança & Legado:** criação de `AGENTS.md` com as 6 regras oficiais do projeto e isolamento dos scripts `.gs`/`.html` obsoletos em `_legado_apps_script/` (com `.geminiignore` e `.claspignore`).
 
 ### Dívida Técnica Remanescente (Roadmap)
-1. **Modularização do Core (`Alta`):** fatiar `dataRepository.ts` (~7.000 linhas) em repositórios por domínio (`src/services/repositories/`) mantendo compatibilidade de imports.
-2. **Modularização de Componentes > 1.000 linhas (`Média`):** extrair subcomponentes e hooks customizados de `AdminMasterTab.tsx`, `FinanceiroTab.tsx`, `EstoqueTab.tsx`, `App.tsx`, `CentralOperacionalTab.tsx`, `ComandasTab.tsx`, `ConfigTab.tsx` e `DeliveryTab.tsx`, além de modularizar a Edge Function `bot-pedidos/index.ts`.
-3. **Observabilidade de Erros (`Alta`):** substituir blocos `catch {}` vazios e `.catch(() => null)` silenciosos por logger operacional estruturado e fila/alerta de falhas de sync.
-4. **Hardening de Segurança & Mobile (`Alta`):**
-   - Evoluir hash de senha (`SHA-256` puro no cliente) para hash com salt/verificação server-side via RPC/Edge Function.
-   - Remover `allowMixedContent: true` em `saas-app/capacitor.config.ts` para builds de produção.
-5. **Code-Splitting e Limpeza de Legado (`Baixa`):**
-   - Aplicar `React.lazy` e `manualChunks` no Vite para reduzir o bundle único (~1,48 MB).
-   - Mover scripts `.gs` obsoletos da raiz para `_legado_apps_script/` (mantendo apenas o que for estritamente necessário ao `clasp` enquanto o espelho em planilha estiver ativo).
+1. **Modularização de Componentes > 1.000 linhas (`Média`):** extrair subcomponentes e hooks customizados de `AdminMasterTab.tsx`, `FinanceiroTab.tsx`, `EstoqueTab.tsx`, `App.tsx`, `CentralOperacionalTab.tsx`, `ComandasTab.tsx`, `ConfigTab.tsx` e `DeliveryTab.tsx`, além de modularizar a Edge Function `bot-pedidos/index.ts`.
+2. **Code-Splitting (`Baixa`):** aplicar `React.lazy` e `manualChunks` no Vite para reduzir o bundle único (~1,49 MB).
 
 ---
 
