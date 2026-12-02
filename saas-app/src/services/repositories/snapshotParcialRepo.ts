@@ -65,7 +65,7 @@ export async function obterDeliverySnapshotParcial(sessao: SessaoAtiva): Promise
   const { data: itensRows } = ids.length
     ? await client
         .from('delivery_itens')
-        .select('id,delivery_id,produto_id,produto_nome,quantidade,preco_unitario,subtotal,hora')
+        .select('id,delivery_id,pedido,produto_nome,quantidade,preco_unitario,subtotal,hora')
         .eq('empresa_id', empId)
         .in('delivery_id', ids)
     : { data: [] };
@@ -159,7 +159,7 @@ export async function obterHistoricoComandasDeliveryPeriodo(
     delIds.length
       ? client
           .from('delivery_itens')
-          .select('id,delivery_id,produto_id,produto_nome,quantidade,preco_unitario,subtotal,hora')
+          .select('id,delivery_id,pedido,produto_nome,quantidade,preco_unitario,subtotal,hora')
           .eq('empresa_id', empId)
           .in('delivery_id', delIds)
       : Promise.resolve({ data: [] })

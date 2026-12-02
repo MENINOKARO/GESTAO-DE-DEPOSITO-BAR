@@ -1,5 +1,5 @@
 -- Migration: Auth Hardening com pgcrypto (bcrypt + upgrade transparente de SHA-256 legado)
--- Data: 2026-12-02
+-- Alinhada 100% ao schema_saas_v2.sql (created_at, status_assinatura='BLOQUEADO', sessoes.grupo_id/expires_at)
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
@@ -11,7 +11,7 @@ CREATE OR REPLACE FUNCTION public.definir_senha_usuario(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public
+SET search_path = public, extensions
 AS $$
 DECLARE
     v_nova_limpa TEXT := TRIM(COALESCE(p_nova_senha, ''));
@@ -24,17 +24,6 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'erro', 'A senha deve ter ao menos 4 caracteres.');
     END IF;
 
-    UPDATE public.usuarios
-    SET senha_hash = extensions.crypt(v_nova_limpa, extensions.gen_salt('bf', 10))
-    WHERE id = p_usuario_id;
-
-    IF NOT FOUND THEN
-        RETURN jsonb_build_object('ok', false, 'erro', 'Usuário não encontrado.');
-    END IF;
-
-    RETURN jsonb_build_object('ok', true);
-EXCEPTION WHEN OTHERS THEN
-    -- Fallback caso pgcrypto esteja instalado no schema public
     UPDATE public.usuarios
     SET senha_hash = crypt(v_nova_limpa, gen_salt('bf', 10))
     WHERE id = p_usuario_id;
@@ -78,7 +67,7 @@ BEGIN
     FROM public.usuarios u
     WHERE (LOWER(u.username) = v_login OR LOWER(u.email) = v_login)
       AND (p_empresa_id IS NULL OR u.empresa_id = p_empresa_id OR u.perfil = 'ADMIN')
-    ORDER BY u.criado_em ASC
+    ORDER BY u.created_at ASC
     LIMIT 1;
 
     IF NOT FOUND THEN
@@ -89,7 +78,7 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'erro', 'Usuário inativo. Contate o administrador.');
     END IF;
 
-    -- Verifica bcrypt ($2a$, $2b$, $2y$) ou SHA-256 legado (64 chars hex)
+    -- Verifica bcrypt ($2a$, $2b$, $2y$) ou SHA-256 legado (64 chars hex) com upgrade transparente
     IF v_user.senha_hash LIKE '$2%' THEN
         v_hash_valido := (crypt(v_senha, v_user.senha_hash) = v_user.senha_hash);
     ELSE
@@ -97,7 +86,6 @@ BEGIN
         IF LOWER(COALESCE(v_user.senha_hash, '')) = LOWER(v_sha256_legado)
            OR COALESCE(v_user.senha_hash, '') = v_senha THEN
             v_hash_valido := true;
-            -- Upgrade transparente para bcrypt salgado
             UPDATE public.usuarios
             SET senha_hash = crypt(v_senha, gen_salt('bf', 10))
             WHERE id = v_user.id;
@@ -120,51 +108,53 @@ BEGIN
         RETURN jsonb_build_object('ok', false, 'erro', 'Empresa vinculada não encontrada.');
     END IF;
 
-    IF v_user.perfil <> 'ADMIN' AND UPPER(COALESCE(v_emp.status_assinatura, 'ATIVA')) IN ('BLOQUEADA', 'CANCELADA', 'SUSPENSA') THEN
-        RETURN jsonb_build_object('ok', false, 'erro', 'Assinatura da empresa suspensa ou bloqueada.');
+    IF v_user.perfil <> 'ADMIN' AND UPPER(COALESCE(v_emp.status_assinatura, 'ATIVO')) = 'BLOQUEADO' THEN
+        RETURN jsonb_build_object('ok', false, 'erro', 'Assinatura da empresa bloqueada. Contate o suporte.');
     END IF;
 
-    -- Lista unidades acessíveis ao usuário
+    -- Lista unidades acessíveis ao usuário (compatível com rpc_autenticar_usuario)
     IF v_user.perfil = 'ADMIN' THEN
         SELECT COALESCE(jsonb_agg(jsonb_build_object(
             'id', e.id,
             'nome', e.nome,
             'tipo', e.tipo,
             'grupo_id', e.grupo_id,
-            'ativo', e.ativo,
+            'eh_matriz', (e.tipo = 'MATRIZ'),
             'status_assinatura', e.status_assinatura
         ) ORDER BY e.nome), '[]'::jsonb)
         INTO v_unidades
-        FROM public.empresas e
-        WHERE COALESCE(e.ativo, true) = true;
+        FROM public.empresas e;
     ELSIF v_user.grupo_id IS NOT NULL THEN
         SELECT COALESCE(jsonb_agg(jsonb_build_object(
             'id', e.id,
             'nome', e.nome,
             'tipo', e.tipo,
             'grupo_id', e.grupo_id,
-            'ativo', e.ativo,
+            'eh_matriz', (e.tipo = 'MATRIZ'),
             'status_assinatura', e.status_assinatura
         ) ORDER BY e.tipo DESC, e.nome), '[]'::jsonb)
         INTO v_unidades
         FROM public.empresas e
-        WHERE e.grupo_id = v_user.grupo_id
-          AND COALESCE(e.ativo, true) = true;
+        WHERE e.grupo_id = v_user.grupo_id;
     ELSE
         v_unidades := jsonb_build_array(jsonb_build_object(
             'id', v_emp.id,
             'nome', v_emp.nome,
             'tipo', v_emp.tipo,
             'grupo_id', v_emp.grupo_id,
-            'ativo', v_emp.ativo,
+            'eh_matriz', (v_emp.tipo = 'MATRIZ'),
             'status_assinatura', v_emp.status_assinatura
         ));
     END IF;
 
     v_token := 'GN360_' || encode(gen_random_bytes(24), 'hex');
 
-    INSERT INTO public.sessoes (token, usuario_id, empresa_id, perfil, expira_em)
-    VALUES (v_token, v_user.id, v_emp.id, v_user.perfil, NOW() + INTERVAL '7 days');
+    INSERT INTO public.sessoes (token, usuario_id, empresa_id, grupo_id, perfil, expires_at)
+    VALUES (v_token, v_user.id, v_emp.id, v_emp.grupo_id, v_user.perfil, NOW() + INTERVAL '7 days');
+
+    UPDATE public.usuarios
+    SET ultimo_acesso = NOW()
+    WHERE id = v_user.id;
 
     RETURN jsonb_build_object(
         'ok', true,

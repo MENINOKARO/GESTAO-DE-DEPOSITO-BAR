@@ -24,12 +24,15 @@ import {
   appendLocalLog
 } from './localDbSeed';
 import {
-  SESSION_LOCAL_KEY,
   getTenantSupabaseClient,
   buildUnidadesResumo,
   lerChaveConfigSaas,
-  gravarChaveConfigSaas
+  gravarChaveConfigSaas,
+  salvarSessaoLocal,
+  recuperarSessaoLocal,
+  limparSessaoLocal
 } from './sharedRepoHelpers';
+export { salvarSessaoLocal, recuperarSessaoLocal, limparSessaoLocal };
 import {
   registrarIndicacaoEmpresa
 } from './indicacoesSaasRepo';
@@ -38,44 +41,6 @@ import {
   DEFAULT_CONFIG_MASTER_SAAS,
   notificarAdminSaasTelegram
 } from './configMasterRepo';
-
-export function salvarSessaoLocal(sessao: SessaoAtiva, lembrar: boolean): void {
-  if (lembrar) {
-    localStorage.setItem(SESSION_LOCAL_KEY, JSON.stringify(sessao));
-    sessionStorage.removeItem(SESSION_LOCAL_KEY);
-  } else {
-    sessionStorage.setItem(SESSION_LOCAL_KEY, JSON.stringify(sessao));
-    localStorage.removeItem(SESSION_LOCAL_KEY);
-  }
-}
-
-
-export function recuperarSessaoLocal(): SessaoAtiva | null {
-  try {
-    const raw = localStorage.getItem(SESSION_LOCAL_KEY) || sessionStorage.getItem(SESSION_LOCAL_KEY);
-    if (!raw) return null;
-    const sessao = JSON.parse(raw) as SessaoAtiva;
-    if (isSupabaseConfigured() && sessao.modoBanco !== 'SUPABASE') {
-      limparSessaoLocal();
-      return null;
-    }
-    if (sessao.modoBanco === 'SUPABASE') {
-      setSupabaseTenantHeaders(sessao.token, sessao.unidadeAtivaId);
-    }
-    return sessao;
-  } catch (err) {
-    registrarErroOperacional('dataRepository.recuperarSessaoLocal', err, undefined, 'critico');
-    return null;
-  }
-}
-
-
-export function limparSessaoLocal(): void {
-  localStorage.removeItem(SESSION_LOCAL_KEY);
-  sessionStorage.removeItem(SESSION_LOCAL_KEY);
-  setSupabaseTenantHeaders('', '');
-}
-
 
 export async function verificarSetupInicial(
   empresaIdOpcional?: string

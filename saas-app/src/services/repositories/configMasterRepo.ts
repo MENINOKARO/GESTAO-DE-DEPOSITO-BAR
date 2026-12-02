@@ -26,11 +26,9 @@ import {
   ehLembrarSessaoAtiva,
   lerJsonLocalStorage,
   lerChaveConfigSaas,
-  gravarChaveConfigSaas
-} from './sharedRepoHelpers';
-import {
+  gravarChaveConfigSaas,
   salvarSessaoLocal
-} from './authRepo';
+} from './sharedRepoHelpers';
 import {
   creditarIndicacaoSePrimeiroPagamento
 } from './indicacoesSaasRepo';

@@ -350,12 +350,12 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
         .limit(500),
       client
         .from('contas_a_pagar')
-        .select('id,empresa_id,descricao,categoria,fornecedor,valor,vencimento,status,data_pagamento,forma_pagamento,tipo_despesa')
+        .select('id,empresa_id,descricao,categoria,fornecedor,valor,vencimento,status,data_pagamento,forma_pagamento')
         .eq('empresa_id', empId)
         .order('vencimento'),
       client
         .from('contas_a_receber')
-        .select('id,empresa_id,data,cliente,descricao,valor,status,data_pagamento,forma_pagamento,comanda_origem,valor_original,valor_recebido')
+        .select('id,empresa_id,data,cliente,descricao,valor,status,data_pagamento,forma_pagamento,comanda_origem')
         .eq('empresa_id', empId)
         .order('data', { ascending: false }),
       client
@@ -375,7 +375,7 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
         .limit(300),
       client
         .from('compras')
-        .select('id,empresa_id,data_hora,fornecedor,nota_fiscal,produto_id,produto_nome,quantidade,custo_unitario,valor_total,forma_pagamento,status_pagamento,vencimento')
+        .select('id,empresa_id,data_hora,fornecedor,nota_fiscal,produto_nome,quantidade,custo_unitario,valor_total,operador')
         .eq('empresa_id', empId)
         .order('data_hora', { ascending: false })
         .limit(200)
@@ -394,7 +394,7 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
       delIdsVisiveis.length > 0
         ? client
             .from('delivery_itens')
-            .select('id,delivery_id,produto_id,produto_nome,quantidade,preco_unitario,subtotal,hora')
+            .select('id,delivery_id,pedido,produto_nome,quantidade,preco_unitario,subtotal,hora')
             .eq('empresa_id', empId)
             .in('delivery_id', delIdsVisiveis)
         : Promise.resolve({ data: [], error: null })
