@@ -1224,6 +1224,7 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
         : [])
     ];
     const filtroConfigOr = `chave.ilike.%_${empSuffixUpper},chave.in.(${chavesPermitidasConfig.join(',')})`;
+    const cutoff7dIso = new Date(Date.now() - 7 * 86400000).toISOString();
 
     const [
       empRes,
@@ -1231,9 +1232,7 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
       prodRes,
       vendRes,
       cmdRes,
-      cmdItensRes,
       delRes,
-      delItensRes,
       cxRes,
       pagRes,
       recRes,
@@ -1242,21 +1241,91 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
       logRes,
       cmpRes
     ] = await Promise.all([
-      client.from('empresas').select('*').eq('id', empId).single(),
+      client
+        .from('empresas')
+        .select('id,grupo_id,matriz_id,tipo,nome,dono_nome,cnpj,telefone,cidade,chave_pix,drive_folder_id,planilha_espelho_id,telegram_bot_token,telegram_chat_id,plano,status_assinatura,valido_ate,setup_concluido,created_at')
+        .eq('id', empId)
+        .single(),
       client.from('config').select('chave,valor').or(filtroConfigOr).then((r) => r, () => ({ data: [], error: null })),
-      client.from('produtos').select('*').eq('empresa_id', empId).order('nome'),
-      client.from('vendas').select('*').eq('empresa_id', empId).order('data_hora', { ascending: false }).limit(500),
-      client.from('comandas').select('*').eq('empresa_id', empId).order('data_abertura', { ascending: false }),
-      client.from('comanda_itens').select('*').eq('empresa_id', empId),
-      client.from('delivery').select('*').eq('empresa_id', empId).order('data_hora', { ascending: false }),
-      client.from('delivery_itens').select('*').eq('empresa_id', empId),
-      client.from('caixa').select('*').eq('empresa_id', empId).order('data_hora', { ascending: false }).limit(500),
-      client.from('contas_a_pagar').select('*').eq('empresa_id', empId).order('vencimento'),
-      client.from('contas_a_receber').select('*').eq('empresa_id', empId).order('data', { ascending: false }),
-      client.from('clientes').select('*').eq('empresa_id', empId).order('nome'),
-      client.from('usuarios').select('id,empresa_id,grupo_id,username,nome,email,perfil,ativo,telegram_chat_id,ultimo_acesso').eq('empresa_id', empId),
-      client.from('auditoria_logs').select('*').eq('empresa_id', empId).order('data_hora', { ascending: false }).limit(300),
-      client.from('compras').select('*').eq('empresa_id', empId).order('data_hora', { ascending: false }).limit(200)
+      client
+        .from('produtos')
+        .select('id,empresa_id,nome,categoria,marca,volume,preco_venda,estoque_minimo,custo_medio,margem_pct,preco_sugerido,estoque_atual,ativo')
+        .eq('empresa_id', empId)
+        .order('nome'),
+      client
+        .from('vendas')
+        .select('id,empresa_id,data_hora,produto_id,produto_nome,quantidade,valor_unitario,valor_total,forma_pagamento,origem,pedido_id,cliente_nome,vendedor')
+        .eq('empresa_id', empId)
+        .order('data_hora', { ascending: false })
+        .limit(500),
+      client
+        .from('comandas')
+        .select('id,empresa_id,pedido,cliente,status,data_abertura,data_fechamento,total,pago,saldo,operador')
+        .eq('empresa_id', empId)
+        .or(`status.eq.ABERTA,data_abertura.gte.${cutoff7dIso}`)
+        .order('data_abertura', { ascending: false }),
+      client
+        .from('delivery')
+        .select('id,empresa_id,pedido,cliente,telefone,endereco,status,valor_produtos,taxa_entrega,total,forma_pagamento,entregador,observacoes,data_hora')
+        .eq('empresa_id', empId)
+        .or(`status.in.(PENDENTE,PREPARANDO,EM_ROTA),data_hora.gte.${cutoff7dIso}`)
+        .order('data_hora', { ascending: false }),
+      client
+        .from('caixa')
+        .select('id,empresa_id,data_hora,tipo,valor,forma_pagamento,descricao,operador,origem')
+        .eq('empresa_id', empId)
+        .order('data_hora', { ascending: false })
+        .limit(500),
+      client
+        .from('contas_a_pagar')
+        .select('id,empresa_id,descricao,categoria,fornecedor,valor,vencimento,status,data_pagamento,forma_pagamento,tipo_despesa')
+        .eq('empresa_id', empId)
+        .order('vencimento'),
+      client
+        .from('contas_a_receber')
+        .select('id,empresa_id,data,cliente,descricao,valor,status,data_pagamento,forma_pagamento,comanda_origem,valor_original,valor_recebido')
+        .eq('empresa_id', empId)
+        .order('data', { ascending: false }),
+      client
+        .from('clientes')
+        .select('id,empresa_id,nome,telefone,endereco,limite_fiado,saldo_devedor,status,observacao')
+        .eq('empresa_id', empId)
+        .order('nome'),
+      client
+        .from('usuarios')
+        .select('id,empresa_id,grupo_id,username,nome,email,perfil,ativo,telegram_chat_id,ultimo_acesso')
+        .eq('empresa_id', empId),
+      client
+        .from('auditoria_logs')
+        .select('id,empresa_id,data_hora,usuario,acao,detalhes')
+        .eq('empresa_id', empId)
+        .order('data_hora', { ascending: false })
+        .limit(300),
+      client
+        .from('compras')
+        .select('id,empresa_id,data_hora,fornecedor,nota_fiscal,produto_id,produto_nome,quantidade,custo_unitario,valor_total,forma_pagamento,status_pagamento,vencimento')
+        .eq('empresa_id', empId)
+        .order('data_hora', { ascending: false })
+        .limit(200)
+    ]);
+
+    const cmdIdsVisiveis = ((cmdRes.data || []) as Array<{ id: string }>).map((c) => c.id);
+    const delIdsVisiveis = ((delRes.data || []) as Array<{ id: string }>).map((d) => d.id);
+    const [cmdItensRes, delItensRes] = await Promise.all([
+      cmdIdsVisiveis.length > 0
+        ? client
+            .from('comanda_itens')
+            .select('id,comanda_id,produto_id,produto_nome,quantidade,preco_unitario,subtotal,hora')
+            .eq('empresa_id', empId)
+            .in('comanda_id', cmdIdsVisiveis)
+        : Promise.resolve({ data: [], error: null }),
+      delIdsVisiveis.length > 0
+        ? client
+            .from('delivery_itens')
+            .select('id,delivery_id,produto_id,produto_nome,quantidade,preco_unitario,subtotal,hora')
+            .eq('empresa_id', empId)
+            .in('delivery_id', delIdsVisiveis)
+        : Promise.resolve({ data: [], error: null })
     ]);
 
     if (empRes.error || !empRes.data) {
@@ -7457,4 +7526,191 @@ export async function registrarAcessoSuporteAdmin(
     appendLocalLog(db, empresa.id, sessao.usuario.username, 'ACESSO_SUPORTE_AUTORIZADO', detalhe);
     saveLocalDb(db);
   }
+}
+
+export async function obterComandasSnapshotParcial(sessao: SessaoAtiva): Promise<Comanda[] | null> {
+  const client = getTenantSupabaseClient(sessao);
+  if (!client) return null;
+  const empId = sessao.unidadeAtivaId;
+  const cutoff7dIso = new Date(Date.now() - 7 * 86400000).toISOString();
+  const { data: cmdRows, error } = await client
+    .from('comandas')
+    .select('id,empresa_id,pedido,cliente,status,data_abertura,data_fechamento,total,pago,saldo,operador')
+    .eq('empresa_id', empId)
+    .or(`status.eq.ABERTA,data_abertura.gte.${cutoff7dIso}`)
+    .order('data_abertura', { ascending: false });
+  if (error || !cmdRows) return null;
+
+  const ids = (cmdRows as Array<{ id: string }>).map((c) => c.id);
+  const { data: itensRows } = ids.length
+    ? await client
+        .from('comanda_itens')
+        .select('id,comanda_id,produto_id,produto_nome,quantidade,preco_unitario,subtotal,hora')
+        .eq('empresa_id', empId)
+        .in('comanda_id', ids)
+    : { data: [] };
+  const itensArr = (itensRows || []) as Array<Record<string, unknown>>;
+  return (cmdRows as Comanda[]).map((c) => ({
+    ...c,
+    itens: itensArr
+      .filter((it) => it.comanda_id === c.id)
+      .map((it) => ({
+        id: String(it.id),
+        produto_id: String(it.produto_id || ''),
+        produto_nome: String(it.produto_nome),
+        quantidade: Number(it.quantidade) || 0,
+        preco_unitario: Number(it.preco_unitario) || 0,
+        subtotal: Number(it.subtotal) || 0,
+        hora: String(it.hora || '')
+      }))
+  }));
+}
+
+export async function obterDeliverySnapshotParcial(sessao: SessaoAtiva): Promise<DeliveryPedido[] | null> {
+  const client = getTenantSupabaseClient(sessao);
+  if (!client) return null;
+  const empId = sessao.unidadeAtivaId;
+  const cutoff7dIso = new Date(Date.now() - 7 * 86400000).toISOString();
+  const { data: delRows, error } = await client
+    .from('delivery')
+    .select('id,empresa_id,pedido,cliente,telefone,endereco,status,valor_produtos,taxa_entrega,total,forma_pagamento,entregador,observacoes,data_hora')
+    .eq('empresa_id', empId)
+    .or(`status.in.(PENDENTE,PREPARANDO,EM_ROTA),data_hora.gte.${cutoff7dIso}`)
+    .order('data_hora', { ascending: false });
+  if (error || !delRows) return null;
+
+  const ids = (delRows as Array<{ id: string }>).map((d) => d.id);
+  const { data: itensRows } = ids.length
+    ? await client
+        .from('delivery_itens')
+        .select('id,delivery_id,produto_id,produto_nome,quantidade,preco_unitario,subtotal,hora')
+        .eq('empresa_id', empId)
+        .in('delivery_id', ids)
+    : { data: [] };
+  const itensArr = (itensRows || []) as Array<Record<string, unknown>>;
+  return (delRows as DeliveryPedido[]).map((d) => ({
+    ...d,
+    itens: itensArr
+      .filter((it) => it.delivery_id === d.id)
+      .map((it) => ({
+        id: String(it.id),
+        produto_id: String(it.produto_id || ''),
+        produto_nome: String(it.produto_nome),
+        quantidade: Number(it.quantidade) || 0,
+        preco_unitario: Number(it.preco_unitario) || 0,
+        subtotal: Number(it.subtotal) || 0,
+        hora: String(it.hora || '')
+      }))
+  }));
+}
+
+export async function obterProdutosSnapshotParcial(sessao: SessaoAtiva): Promise<Produto[] | null> {
+  const client = getTenantSupabaseClient(sessao);
+  if (!client) return null;
+  const empId = sessao.unidadeAtivaId;
+  const { data, error } = await client
+    .from('produtos')
+    .select('id,empresa_id,nome,categoria,marca,volume,preco_venda,estoque_minimo,custo_medio,margem_pct,preco_sugerido,estoque_atual,ativo')
+    .eq('empresa_id', empId)
+    .order('nome');
+  if (error || !data) return null;
+  return data as Produto[];
+}
+
+export async function obterClientesSnapshotParcial(sessao: SessaoAtiva): Promise<Cliente[] | null> {
+  const client = getTenantSupabaseClient(sessao);
+  if (!client) return null;
+  const empId = sessao.unidadeAtivaId;
+  const { data, error } = await client
+    .from('clientes')
+    .select('id,empresa_id,nome,telefone,endereco,limite_fiado,saldo_devedor,status,observacao')
+    .eq('empresa_id', empId)
+    .order('nome');
+  if (error || !data) return null;
+  return data as Cliente[];
+}
+
+export async function obterHistoricoComandasDeliveryPeriodo(
+  sessao: SessaoAtiva,
+  dataInicioYmd: string,
+  dataFimYmd: string
+): Promise<{ comandas: Comanda[]; delivery: DeliveryPedido[] } | null> {
+  const client = getTenantSupabaseClient(sessao);
+  if (!client) return null;
+  const empId = sessao.unidadeAtivaId;
+  const iniIso = `${dataInicioYmd}T00:00:00.000Z`;
+  const fimIso = `${dataFimYmd}T23:59:59.999Z`;
+
+  const [cmdRes, delRes] = await Promise.all([
+    client
+      .from('comandas')
+      .select('id,empresa_id,pedido,cliente,status,data_abertura,data_fechamento,total,pago,saldo,operador')
+      .eq('empresa_id', empId)
+      .gte('data_abertura', iniIso)
+      .lte('data_abertura', fimIso)
+      .order('data_abertura', { ascending: false }),
+    client
+      .from('delivery')
+      .select('id,empresa_id,pedido,cliente,telefone,endereco,status,valor_produtos,taxa_entrega,total,forma_pagamento,entregador,observacoes,data_hora')
+      .eq('empresa_id', empId)
+      .gte('data_hora', iniIso)
+      .lte('data_hora', fimIso)
+      .order('data_hora', { ascending: false })
+  ]);
+
+  const cmdRows = (cmdRes.data || []) as Comanda[];
+  const delRows = (delRes.data || []) as DeliveryPedido[];
+  const cmdIds = cmdRows.map((c) => c.id);
+  const delIds = delRows.map((d) => d.id);
+
+  const [cmdItensRes, delItensRes] = await Promise.all([
+    cmdIds.length
+      ? client
+          .from('comanda_itens')
+          .select('id,comanda_id,produto_id,produto_nome,quantidade,preco_unitario,subtotal,hora')
+          .eq('empresa_id', empId)
+          .in('comanda_id', cmdIds)
+      : Promise.resolve({ data: [] }),
+    delIds.length
+      ? client
+          .from('delivery_itens')
+          .select('id,delivery_id,produto_id,produto_nome,quantidade,preco_unitario,subtotal,hora')
+          .eq('empresa_id', empId)
+          .in('delivery_id', delIds)
+      : Promise.resolve({ data: [] })
+  ]);
+
+  const cmdItensArr = (cmdItensRes.data || []) as Array<Record<string, unknown>>;
+  const delItensArr = (delItensRes.data || []) as Array<Record<string, unknown>>;
+
+  return {
+    comandas: cmdRows.map((c) => ({
+      ...c,
+      itens: cmdItensArr
+        .filter((it) => it.comanda_id === c.id)
+        .map((it) => ({
+          id: String(it.id),
+          produto_id: String(it.produto_id || ''),
+          produto_nome: String(it.produto_nome),
+          quantidade: Number(it.quantidade) || 0,
+          preco_unitario: Number(it.preco_unitario) || 0,
+          subtotal: Number(it.subtotal) || 0,
+          hora: String(it.hora || '')
+        }))
+    })),
+    delivery: delRows.map((d) => ({
+      ...d,
+      itens: delItensArr
+        .filter((it) => it.delivery_id === d.id)
+        .map((it) => ({
+          id: String(it.id),
+          produto_id: String(it.produto_id || ''),
+          produto_nome: String(it.produto_nome),
+          quantidade: Number(it.quantidade) || 0,
+          preco_unitario: Number(it.preco_unitario) || 0,
+          subtotal: Number(it.subtotal) || 0,
+          hora: String(it.hora || '')
+        }))
+    }))
+  };
 }

@@ -1,13 +1,17 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CloudUpload, FileDown, FolderDown, Layers, Printer, Share2 } from 'lucide-react';
 import type {
   CategoriaRelatorio,
   FiltroRelatorio,
   ModoFiltroRelatorio,
   PainelSnapshot,
+  SessaoAtiva,
   StatusSync
 } from '../types/domain';
-import { gerarRelatorioFiltrado } from '../services/dataRepository';
+import {
+  gerarRelatorioFiltrado,
+  obterHistoricoComandasDeliveryPeriodo
+} from '../services/dataRepository';
 import {
   baixarPacoteRelatoriosGerenciais,
   baixarPdfRelatorio,
@@ -20,12 +24,13 @@ import { salvarArquivoNaPastaLocal } from '../services/localFolderService';
 import { enviarPdfParaGoogleDrive } from '../services/googleDriveMirrorService';
 
 interface RelatoriosTabProps {
+  sessao?: SessaoAtiva;
   snapshot: PainelSnapshot;
   statusSync: StatusSync;
   onNotify: (texto: string, tipo?: 'success' | 'error' | 'warning' | 'info') => void;
 }
 
-export function RelatoriosTab({ snapshot, statusSync, onNotify }: RelatoriosTabProps) {
+export function RelatoriosTab({ sessao, snapshot, statusSync, onNotify }: RelatoriosTabProps) {
   const hojeYmd = new Date().toISOString().slice(0, 10);
   const mesAtualYm = hojeYmd.slice(0, 7);
 
@@ -36,9 +41,66 @@ export function RelatoriosTab({ snapshot, statusSync, onNotify }: RelatoriosTabP
   const [dataFim, setDataFim] = useState(hojeYmd);
   const [periodoRapido, setPeriodoRapido] = useState<FiltroRelatorio['periodoRapido']>('30_DIAS');
   const [salvando, setSalvando] = useState(false);
+  const [historicoExtra, setHistoricoExtra] = useState<{
+    comandas: PainelSnapshot['comandas'];
+    delivery: PainelSnapshot['delivery'];
+  } | null>(null);
+
+  useEffect(() => {
+    if (!sessao || sessao.modoBanco !== 'SUPABASE') {
+      setHistoricoExtra(null);
+      return;
+    }
+    const precisaHistorico =
+      modo === 'MES' ||
+      modo === 'DATA_A_DATA' ||
+      (modo === 'PERIODO' && (periodoRapido === '30_DIAS' || periodoRapido === 'MES_ATUAL'));
+    if (!precisaHistorico) {
+      setHistoricoExtra(null);
+      return;
+    }
+
+    let ini = dataInicio;
+    let fim = dataFim;
+    if (modo === 'MES' && /^\d{4}-\d{2}$/.test(mesReferencia)) {
+      const [ano, mes] = mesReferencia.split('-').map(Number);
+      const ultDia = new Date(ano, mes, 0).getDate();
+      ini = `${mesReferencia}-01`;
+      fim = `${mesReferencia}-${String(ultDia).padStart(2, '0')}`;
+    } else if (modo === 'PERIODO') {
+      fim = hojeYmd;
+      ini =
+        periodoRapido === 'MES_ATUAL'
+          ? `${mesAtualYm}-01`
+          : new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+    }
+
+    let ativo = true;
+    void obterHistoricoComandasDeliveryPeriodo(sessao, ini, fim)
+      .then((res) => {
+        if (ativo && res) setHistoricoExtra(res);
+      })
+      .catch(() => null);
+    return () => {
+      ativo = false;
+    };
+  }, [sessao, modo, mesReferencia, dataInicio, dataFim, periodoRapido, hojeYmd]);
+
+  const snapshotComHistorico = useMemo<PainelSnapshot>(() => {
+    if (!historicoExtra) return snapshot;
+    const cmdMap = new Map(snapshot.comandas.map((c) => [c.id, c]));
+    for (const c of historicoExtra.comandas) cmdMap.set(c.id, c);
+    const delMap = new Map(snapshot.delivery.map((d) => [d.id, d]));
+    for (const d of historicoExtra.delivery) delMap.set(d.id, d);
+    return {
+      ...snapshot,
+      comandas: Array.from(cmdMap.values()),
+      delivery: Array.from(delMap.values())
+    };
+  }, [snapshot, historicoExtra]);
 
   const relatorio = useMemo(() => {
-    return gerarRelatorioFiltrado(snapshot, {
+    return gerarRelatorioFiltrado(snapshotComHistorico, {
       categoria,
       modo,
       mesReferencia,
@@ -46,7 +108,7 @@ export function RelatoriosTab({ snapshot, statusSync, onNotify }: RelatoriosTabP
       dataFim,
       periodoRapido
     });
-  }, [snapshot, categoria, modo, mesReferencia, dataInicio, dataFim, periodoRapido]);
+  }, [snapshotComHistorico, categoria, modo, mesReferencia, dataInicio, dataFim, periodoRapido]);
 
   function handleBaixarPdf() {
     baixarPdfRelatorio(relatorio, snapshot.empresa.nome);
@@ -56,7 +118,7 @@ export function RelatoriosTab({ snapshot, statusSync, onNotify }: RelatoriosTabP
   async function handleGerarPacoteCompleto() {
     setSalvando(true);
     try {
-      const qtd = await baixarPacoteRelatoriosGerenciais(snapshot, {
+      const qtd = await baixarPacoteRelatoriosGerenciais(snapshotComHistorico, {
         modo,
         mesReferencia,
         dataInicio,

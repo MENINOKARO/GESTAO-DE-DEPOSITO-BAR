@@ -30,7 +30,11 @@ import type {
 import {
   APP_VERSION_SAAS,
   limparSessaoLocal,
+  obterClientesSnapshotParcial,
+  obterComandasSnapshotParcial,
   obterConfigMasterSaasPublica,
+  obterDeliverySnapshotParcial,
+  obterProdutosSnapshotParcial,
   obterSnapshotUnidade,
   recalcularValoresEstoque,
   recuperarSessaoLocal,
@@ -260,6 +264,49 @@ export function App() {
     [atualizarStatusSync, notify]
   );
 
+  const atualizarFatiaSnapshot = useCallback(
+    async (
+      sessaoAlvo: SessaoAtiva,
+      fatia: 'comandas' | 'delivery' | 'produtos' | 'clientes'
+    ) => {
+      if (sessaoAlvo.modoBanco !== 'SUPABASE') {
+        await carregarDados(sessaoAlvo, true);
+        return;
+      }
+      try {
+        if (fatia === 'comandas') {
+          const comandas = await obterComandasSnapshotParcial(sessaoAlvo);
+          if (comandas) {
+            setSnapshot((prev) => (prev ? { ...prev, comandas } : prev));
+            return;
+          }
+        } else if (fatia === 'delivery') {
+          const delivery = await obterDeliverySnapshotParcial(sessaoAlvo);
+          if (delivery) {
+            setSnapshot((prev) => (prev ? { ...prev, delivery } : prev));
+            return;
+          }
+        } else if (fatia === 'produtos') {
+          const produtos = await obterProdutosSnapshotParcial(sessaoAlvo);
+          if (produtos) {
+            setSnapshot((prev) => (prev ? { ...prev, produtos } : prev));
+            return;
+          }
+        } else if (fatia === 'clientes') {
+          const clientes = await obterClientesSnapshotParcial(sessaoAlvo);
+          if (clientes) {
+            setSnapshot((prev) => (prev ? { ...prev, clientes } : prev));
+            return;
+          }
+        }
+        await carregarDados(sessaoAlvo, true);
+      } catch {
+        await carregarDados(sessaoAlvo, true);
+      }
+    },
+    [carregarDados]
+  );
+
   useEffect(() => {
     const handler = (ev: Event) => {
       const ce = ev as CustomEvent<PrintPreviewPayload>;
@@ -286,10 +333,28 @@ export function App() {
   useEffect(() => {
     if (!sessao) return;
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-    const agendarRefreshSilencioso = () => {
+    const tabelaPendenteRef = { valor: '' };
+    const agendarRefreshSilencioso = (tabela = '') => {
+      if (tabela) {
+        tabelaPendenteRef.valor = tabelaPendenteRef.valor && tabelaPendenteRef.valor !== tabela ? 'ALL' : tabela;
+      } else {
+        tabelaPendenteRef.valor = 'ALL';
+      }
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
-        void carregarDados(sessao, true);
+        const alvo = tabelaPendenteRef.valor;
+        tabelaPendenteRef.valor = '';
+        if (alvo === 'comandas' || alvo === 'comanda_itens') {
+          void atualizarFatiaSnapshot(sessao, 'comandas');
+        } else if (alvo === 'delivery' || alvo === 'delivery_itens') {
+          void atualizarFatiaSnapshot(sessao, 'delivery');
+        } else if (alvo === 'produtos') {
+          void atualizarFatiaSnapshot(sessao, 'produtos');
+        } else if (alvo === 'clientes') {
+          void atualizarFatiaSnapshot(sessao, 'clientes');
+        } else {
+          void carregarDados(sessao, true);
+        }
       }, 300);
     };
 
@@ -300,7 +365,7 @@ export function App() {
           .on(
             'postgres_changes',
             { event: '*', schema: 'public', filter: `empresa_id=eq.${sessao.unidadeAtivaId}` },
-            agendarRefreshSilencioso
+            (payload) => agendarRefreshSilencioso(String(payload?.table || ''))
           )
           .subscribe()
       : null;
@@ -329,7 +394,7 @@ export function App() {
         void client.removeChannel(channel);
       }
     };
-  }, [sessao, carregarDados]);
+  }, [sessao, carregarDados, atualizarFatiaSnapshot]);
 
   // Auto-Refresh completo conforme configurado na aba CONFIG
   useEffect(() => {
@@ -1246,7 +1311,7 @@ export function App() {
                     setMostrarMenuModulos(false);
                   }}
                   onNotify={notify}
-                  onAtualizar={() => carregarDados(sessao)}
+                  onAtualizar={() => atualizarFatiaSnapshot(sessao, 'delivery')}
                 />
               )}
 
@@ -1257,7 +1322,7 @@ export function App() {
                   pedidos={snapshot.delivery}
                   motoboys={snapshot.motoboys || []}
                   onNotify={notify}
-                  onAtualizar={() => carregarDados(sessao)}
+                  onAtualizar={() => atualizarFatiaSnapshot(sessao, 'delivery')}
                 />
               )}
 
@@ -1274,7 +1339,7 @@ export function App() {
                     setMostrarMenuModulos(false);
                   }}
                   onNotify={notify}
-                  onAtualizar={() => carregarDados(sessao)}
+                  onAtualizar={() => atualizarFatiaSnapshot(sessao, 'delivery')}
                 />
               )}
 
@@ -1334,7 +1399,7 @@ export function App() {
                   sessao={sessao}
                   snapshot={snapshot}
                   onNotify={notify}
-                  onAtualizar={() => carregarDados(sessao)}
+                  onAtualizar={() => atualizarFatiaSnapshot(sessao, 'clientes')}
                   onIrParaFiados={() => {
                     setFinanceiroSubAba('receber');
                     setFinanceiroNavTick((n) => n + 1);
@@ -1381,7 +1446,7 @@ export function App() {
               )}
 
               {abaAtiva === 'relatorios' && !isOperador && (
-                <RelatoriosTab snapshot={snapshot} statusSync={statusSync} onNotify={notify} />
+                <RelatoriosTab sessao={sessao} snapshot={snapshot} statusSync={statusSync} onNotify={notify} />
               )}
 
               {abaAtiva === 'monitor' && (
