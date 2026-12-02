@@ -1,0 +1,6 @@
+_legado_apps_script/
+saas-app/node_modules/
+saas-app/dist/
+saas-app/release/
+saas-app/android/app/build/
+saas-app/ios/App/Pods/

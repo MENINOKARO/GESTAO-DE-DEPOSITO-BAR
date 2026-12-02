@@ -1,0 +1,9 @@
+# Regras Oficiais — Gestão de Negócios 360°
+
+Estas regras se aplicam a todo desenvolvimento, refatoração e auditoria neste repositório:
+
+1. **Isolamento do Legado:** Ignore completamente a pasta `_legado_apps_script/` ao buscar referências, padrões ou código para o `saas-app/`.
+2. **Consultas Supabase Seguras:** Toda query no Supabase deve filtrar explicitamente por `empresa_id` (ou `chave` vinculada ao tenant em `public.config`) e listar apenas as colunas necessárias — é proibido usar `select('*')` sem limite.
+3. **Modularização Estrita:** Nunca crie arquivos novos com mais de 400 linhas; extraia serviços, hooks ou subcomponentes antes de ultrapassar esse limite.
+4. **Compatibilidade Multiplataforma:** Toda alteração em serviços (`saas-app/src/services/`) deve manter compatibilidade com **Web**, **Electron (Windows)** e **Capacitor (Android/iOS)**, evitando APIs exclusivas de uma única plataforma sem fallback seguro.
+5. **Observabilidade de Erros:** Nunca deixe blocos `catch {}` vazios; registre o erro no console ou logger operacional antes de aplicar qualquer fallback.
