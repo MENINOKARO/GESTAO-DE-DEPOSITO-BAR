@@ -1198,6 +1198,32 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
   const client = getTenantSupabaseClient(sessao);
   if (client) {
     const empId = sessao.unidadeAtivaId;
+    const empSuffixUpper = empId.toUpperCase();
+    const chavesPermitidasConfig = [
+      'SAAS_MASTER_CONFIG',
+      ...(empId === 'EMP-MATRIZ-DEFAULT'
+        ? [
+            'NOME_DEPOSITO',
+            'DONO',
+            'CNPJ',
+            'TELEFONE',
+            'CIDADE',
+            'CHAVE_PIX',
+            'TELEGRAM_BOT_TOKEN',
+            'TELEGRAM_DONO_CHAT_ID',
+            'TAXA_DELIVERY_PADRAO',
+            'LOGO_EMPRESA',
+            'DRIVE_URL',
+            'SPREADSHEET_URL',
+            'WEBAPP_URL',
+            'PERMITIR_ESTOQUE_NEGATIVO',
+            'AUTO_REFRESH',
+            'INTERVALO_REFRESH_MIN',
+            'BACKUP_AUTO'
+          ]
+        : [])
+    ];
+    const filtroConfigOr = `chave.ilike.%_${empSuffixUpper},chave.in.(${chavesPermitidasConfig.join(',')})`;
 
     const [
       empRes,
@@ -1217,7 +1243,7 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
       cmpRes
     ] = await Promise.all([
       client.from('empresas').select('*').eq('id', empId).single(),
-      client.from('config').select('chave,valor').then((r) => r, () => ({ data: [], error: null })),
+      client.from('config').select('chave,valor').or(filtroConfigOr).then((r) => r, () => ({ data: [], error: null })),
       client.from('produtos').select('*').eq('empresa_id', empId).order('nome'),
       client.from('vendas').select('*').eq('empresa_id', empId).order('data_hora', { ascending: false }).limit(500),
       client.from('comandas').select('*').eq('empresa_id', empId).order('data_abertura', { ascending: false }),

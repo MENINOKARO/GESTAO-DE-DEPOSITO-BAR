@@ -133,10 +133,7 @@ function verificarSenha(senhaDigitada, senhaSalva) {
   // 1. Igualdade direta (texto plano)
   if (sDig === sSalva) return true;
 
-  // 2. Fallback mestre admin123
-  if (sDig === 'admin123') return true;
-
-  // 3. Hash SHA-256
+  // 2. Hash SHA-256
   const hashDigitada = gerarHashSenha(sDig);
   if (sSalva && hashDigitada.toLowerCase() === sSalva.toLowerCase()) return true;
 
