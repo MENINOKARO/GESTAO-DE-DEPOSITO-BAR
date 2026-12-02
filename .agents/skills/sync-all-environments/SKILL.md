@@ -30,5 +30,5 @@ Siga esta ordem obrigatória para garantir zero divergência entre código, banc
 ## 5. Google Drive (Instaladores Oficiais)
 1. Atualize os arquivos no Google Drive preservando os IDs oficiais (via `gdrive` CLI):
    - **Windows (`Gestao-Negocios-360-Setup-2.0.1.exe`)**: `1wvhOTaWZUNxHzpDX9Uk3N61hQRWrLhA_`
-   - **Android (`Gestao-Negocios-360-v2.0.1.apk`)**: `1tFvqTw6FdYEYDbfl2jAiPqH3q7FiEC2Z`
+   - **Android (`Gestao-Negocios-360-v2.0.1.apk`)**: `1sxezbm88qvmrMt2XOxTOjJyuPVi3cxlf`
 2. Confirme via `gdrive readonly info` que os tamanhos, datas de modificação e hashes batem com os binários recém-gerados.

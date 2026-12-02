@@ -11,7 +11,7 @@ const SUPABASE_CONFIG = {
 };
 
 const WEBAPP_SYNC_URL_PADRAO =
-  'https://script.google.com/macros/s/AKfycbzsVlZgA_M9Xqf_VCmA57XHH3iEa_YHOo0-qfSNvl3F5Xrtiuf-9QJ_sm97atoPureH/exec';
+  'https://script.google.com/macros/s/AKfycbwl48tEIgWfUd-Qfw4v9x_WbGEbwgApVPhVZLLzTVlW1Iju_hDpen5V8SY80XW2TEIJ4Q/exec';
 
 const TABELAS_MULTI_TENANT = [
   'produtos',
