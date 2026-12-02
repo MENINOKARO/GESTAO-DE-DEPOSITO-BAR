@@ -5,7 +5,7 @@ import { criarRespondedores } from './messagingClient.ts';
 import { tratarComandosAdminESistema } from './adminCommands.ts';
 import { processarFluxoPedidoBot } from './orderStateMachine.ts';
 
-Deno.serve(async (req) => {
+Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
   }

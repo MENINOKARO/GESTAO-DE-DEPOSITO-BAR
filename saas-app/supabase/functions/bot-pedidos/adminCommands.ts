@@ -23,13 +23,13 @@ export async function tratarComandosAdminESistema(
           admin.from('vendas').select('total').eq('empresa_id', empresaId).gte('data_hora', `${hojeYmd}T00:00:00`),
           admin.from('fluxo_caixa').select('tipo,valor').eq('empresa_id', empresaId).gte('data_hora', `${hojeYmd}T00:00:00`)
         ]);
-        const totalVendas = (vendasHoje || []).reduce((acc, v: { total?: number }) => acc + (Number(v.total) || 0), 0);
+        const totalVendas = (vendasHoje || []).reduce((acc: number, v: { total?: number }) => acc + (Number(v.total) || 0), 0);
         const entradas = (fluxoHoje || [])
           .filter((f: { tipo?: string }) => String(f.tipo || '').toUpperCase() === 'ENTRADA')
-          .reduce((acc, f: { valor?: number }) => acc + (Number(f.valor) || 0), 0);
+          .reduce((acc: number, f: { valor?: number }) => acc + (Number(f.valor) || 0), 0);
         const saidas = (fluxoHoje || [])
           .filter((f: { tipo?: string }) => String(f.tipo || '').toUpperCase() === 'SAIDA')
-          .reduce((acc, f: { valor?: number }) => acc + (Number(f.valor) || 0), 0);
+          .reduce((acc: number, f: { valor?: number }) => acc + (Number(f.valor) || 0), 0);
         await responder(
           `💰 *Resumo Financeiro Hoje — ${empresa.nome}*\n` +
             `👤 ${usuarioSistema.nome} (${perfilUsr})\n\n` +

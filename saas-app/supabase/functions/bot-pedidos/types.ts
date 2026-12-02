@@ -52,7 +52,8 @@ export interface EntradaWebhook {
   nome: string;
   texto: string;
   msgId: string;
-  localizacaoLink: string;
+  localizacaoLink?: string;
+  comprovante?: string;
   fromMe?: boolean;
   midiaAnexada?: boolean;
 }
