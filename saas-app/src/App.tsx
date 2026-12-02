@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
   Bike,
@@ -44,7 +44,7 @@ import {
   salvarSessaoLocal,
   verificarSetupInicial
 } from './services/dataRepository';
-import { getSupabaseClient, isSupabaseConfigured, setSupabaseTenantHeaders } from './services/supabaseClient';
+import { isSupabaseConfigured, setSupabaseTenantHeaders } from './services/supabaseClient';
 import { DEFAULT_GAS_WEBAPP_URL, dispararSyncPlanilhaImediata } from './services/sheetBridgeService';
 import { localFolderService, salvarArquivoNaPastaLocal } from './services/localFolderService';
 import {
@@ -54,12 +54,9 @@ import {
 } from './services/googleDriveMirrorService';
 import { baixarPacoteRelatoriosGerenciais } from './services/pdfReportService';
 import {
-  getAutoPrintDeliveryEmpresa,
-  imprimirCupomTermicoDelivery,
   imprimirViaIframeOculto,
   type PrintPreviewPayload
 } from './services/thermalPrintService';
-import { beep } from './utils/soundFeedback';
 import { formatarMoeda, obterSubpastaMesAtual } from './utils/formatters';
 import { LoginScreen } from './components/LoginScreen';
 import { Header } from './components/Header';
@@ -69,17 +66,21 @@ import { ComandasTab } from './components/ComandasTab';
 import { DeliveryTab } from './components/DeliveryTab';
 import { MonitorTab } from './components/MonitorTab';
 import { MonitorDeliveryTab } from './components/MonitorDeliveryTab';
-import { EstoqueTab } from './components/EstoqueTab';
-import { FinanceiroTab } from './components/FinanceiroTab';
-import { CentralOperacionalTab } from './components/CentralOperacionalTab';
-import { RelatoriosTab } from './components/RelatoriosTab';
 import { EquipeTab } from './components/EquipeTab';
 import { ClientesTab } from './components/ClientesTab';
-import { ConfigTab } from './components/ConfigTab';
-import { AdminMasterTab } from './components/AdminMasterTab';
 import { PagamentoAssinaturaCard } from './components/PagamentoAssinaturaCard';
 import { BoasVindasOnboarding } from './components/BoasVindasOnboarding';
-import { acordarEvolutionServer } from './services/whatsappEvolutionService';
+import { useAutoRefreshSnapshot } from './hooks/useAutoRefreshSnapshot';
+import { useAutoPrintQueue } from './hooks/useAutoPrintQueue';
+
+const EstoqueTab = lazy(() => import('./components/EstoqueTab').then((m) => ({ default: m.EstoqueTab })));
+const FinanceiroTab = lazy(() => import('./components/FinanceiroTab').then((m) => ({ default: m.FinanceiroTab })));
+const CentralOperacionalTab = lazy(() =>
+  import('./components/CentralOperacionalTab').then((m) => ({ default: m.CentralOperacionalTab }))
+);
+const RelatoriosTab = lazy(() => import('./components/RelatoriosTab').then((m) => ({ default: m.RelatoriosTab })));
+const ConfigTab = lazy(() => import('./components/ConfigTab').then((m) => ({ default: m.ConfigTab })));
+const AdminMasterTab = lazy(() => import('./components/AdminMasterTab').then((m) => ({ default: m.AdminMasterTab })));
 
 type AbaAtiva =
   | 'pdv'
@@ -122,80 +123,9 @@ export function App() {
   const [configMasterPublica, setConfigMasterPublica] = useState<ConfigMasterSaas | null>(null);
   const [modoSuporteAdmin, setModoSuporteAdmin] = useState(false);
   const [sincronizando, setSincronizando] = useState(false);
-  // Backup automático diário quando backupAuto está ativo
-  useEffect(() => {
-    if (!snapshot || !sessao || !snapshot.configsExtras.backupAuto) return;
-    const empId = sessao.unidadeAtivaId;
-    const hojeYmd = new Date().toISOString().slice(0, 10);
-    const keyUlt = `gn360_ultimo_backup_auto_${empId}`;
-    const ult = localStorage.getItem(keyUlt) || '';
-    if (ult.slice(0, 10) === hojeYmd) return;
-
-    void (async () => {
-      try {
-        const pastaSt = await localFolderService.obterStatus();
-        if (!pastaSt.conectado) return;
-        const json = JSON.stringify(snapshot, null, 2);
-        const nomeArq = `Backup_Auto_${snapshot.empresa.nome.replace(/\s+/g, '_')}_${hojeYmd}.json`;
-        const res = await salvarArquivoNaPastaLocal(
-          snapshot.empresa.nome,
-          'Backup',
-          obterSubpastaMesAtual(),
-          nomeArq,
-          json
-        );
-        if (res.ok) {
-          localStorage.setItem(keyUlt, new Date().toISOString());
-        }
-      } catch (err) {
-        registrarErroOperacional('App.backupAutomaticoLocal', err, { empresaId: snapshot.empresa.id }, 'aviso');
-      }
-    })();
-  }, [snapshot, sessao]);
-
   const [modalSairAberto, setModalSairAberto] = useState(false);
   const [saindo, setSaindo] = useState(false);
   const [toasts, setToasts] = useState<ToastMensagem[]>([]);
-  const seenDeliveryIdsRef = useRef<Set<string> | null>(null);
-
-  // Keep-alive Evolution API: evita hibernação do servidor enquanto o painel está aberto
-  useEffect(() => {
-    if (!sessao) return;
-    const empId = sessao.unidadeAtivaId;
-    const ping = () => {
-      const evoUrl = (localStorage.getItem(`gn360_evo_url_${empId}`) || '').trim();
-      const evoKey = (localStorage.getItem(`gn360_evo_key_${empId}`) || '').trim();
-      if (evoUrl) {
-        void acordarEvolutionServer(evoUrl, evoKey);
-      }
-    };
-    ping();
-    const timer = window.setInterval(ping, 10 * 60 * 1000);
-    return () => window.clearInterval(timer);
-  }, [sessao]);
-
-  // Auto-impressão global de novos pedidos Delivery (funciona em qualquer aba)
-  useEffect(() => {
-    if (!snapshot || !sessao) {
-      seenDeliveryIdsRef.current = null;
-      return;
-    }
-    const idsAtuais = new Set((snapshot.delivery || []).map((p) => p.id));
-    if (seenDeliveryIdsRef.current === null) {
-      seenDeliveryIdsRef.current = idsAtuais;
-      return;
-    }
-    if (getAutoPrintDeliveryEmpresa(sessao.unidadeAtivaId)) {
-      const novos = (snapshot.delivery || []).filter(
-        (p) => !seenDeliveryIdsRef.current!.has(p.id) && p.status === 'PENDENTE'
-      );
-      for (const novo of novos) {
-        beep();
-        imprimirCupomTermicoDelivery(novo, snapshot.empresa);
-      }
-    }
-    seenDeliveryIdsRef.current = idsAtuais;
-  }, [snapshot, sessao]);
   const [statusSync, setStatusSync] = useState<StatusSync>({
     bancoConectado: isSupabaseConfigured(),
     modoBanco: isSupabaseConfigured() ? 'SUPABASE' : 'LOCAL',
@@ -311,17 +241,11 @@ export function App() {
     [carregarDados]
   );
 
-  useEffect(() => {
-    const handler = (ev: Event) => {
-      const ce = ev as CustomEvent<PrintPreviewPayload>;
-      if (ce.detail) {
-        ev.preventDefault();
-        setPrintPreview(ce.detail);
-      }
-    };
-    window.addEventListener('gn360:print-preview', handler);
-    return () => window.removeEventListener('gn360:print-preview', handler);
-  }, []);
+  useAutoPrintQueue({
+    sessao,
+    snapshot,
+    onPrintPreview: setPrintPreview
+  });
 
   useEffect(() => {
     if (!sessao) {
@@ -333,82 +257,12 @@ export function App() {
     }
   }, [sessao, carregarDados]);
 
-  // Sincronização em tempo real entre painéis abertos (Supabase Realtime + Foco + Fallback rápido 10s)
-  useEffect(() => {
-    if (!sessao) return;
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
-    const tabelaPendenteRef = { valor: '' };
-    const agendarRefreshSilencioso = (tabela = '') => {
-      if (tabela) {
-        tabelaPendenteRef.valor = tabelaPendenteRef.valor && tabelaPendenteRef.valor !== tabela ? 'ALL' : tabela;
-      } else {
-        tabelaPendenteRef.valor = 'ALL';
-      }
-      if (debounceTimer) clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(() => {
-        const alvo = tabelaPendenteRef.valor;
-        tabelaPendenteRef.valor = '';
-        if (alvo === 'comandas' || alvo === 'comanda_itens') {
-          void atualizarFatiaSnapshot(sessao, 'comandas');
-        } else if (alvo === 'delivery' || alvo === 'delivery_itens') {
-          void atualizarFatiaSnapshot(sessao, 'delivery');
-        } else if (alvo === 'produtos') {
-          void atualizarFatiaSnapshot(sessao, 'produtos');
-        } else if (alvo === 'clientes') {
-          void atualizarFatiaSnapshot(sessao, 'clientes');
-        } else {
-          void carregarDados(sessao, true);
-        }
-      }, 300);
-    };
-
-    const client = sessao.modoBanco === 'SUPABASE' ? getSupabaseClient() : null;
-    const channel = client
-      ? client
-          .channel(`gn360-live-${sessao.unidadeAtivaId}`)
-          .on(
-            'postgres_changes',
-            { event: '*', schema: 'public', filter: `empresa_id=eq.${sessao.unidadeAtivaId}` },
-            (payload) => agendarRefreshSilencioso(String(payload?.table || ''))
-          )
-          .subscribe()
-      : null;
-
-    const onFocusOrVisible = () => {
-      if (document.visibilityState === 'visible') {
-        agendarRefreshSilencioso();
-      }
-    };
-    window.addEventListener('focus', onFocusOrVisible);
-    document.addEventListener('visibilitychange', onFocusOrVisible);
-
-    // Fallback leve a cada 10s caso alguma tabela não tenha Realtime habilitado no Supabase
-    const fastInterval = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void carregarDados(sessao, true);
-      }
-    }, 10000);
-
-    return () => {
-      if (debounceTimer) clearTimeout(debounceTimer);
-      window.removeEventListener('focus', onFocusOrVisible);
-      document.removeEventListener('visibilitychange', onFocusOrVisible);
-      window.clearInterval(fastInterval);
-      if (client && channel) {
-        void client.removeChannel(channel);
-      }
-    };
-  }, [sessao, carregarDados, atualizarFatiaSnapshot]);
-
-  // Auto-Refresh completo conforme configurado na aba CONFIG
-  useEffect(() => {
-    if (!sessao || !snapshot?.configsExtras.autoRefresh) return;
-    const min = Math.max(1, Number(snapshot.configsExtras.intervaloRefreshMin) || 5);
-    const id = window.setInterval(() => {
-      void carregarDados(sessao, true);
-    }, min * 60000);
-    return () => window.clearInterval(id);
-  }, [sessao, snapshot?.configsExtras.autoRefresh, snapshot?.configsExtras.intervaloRefreshMin, carregarDados]);
+  useAutoRefreshSnapshot({
+    sessao,
+    snapshot,
+    carregarDados,
+    atualizarFatiaSnapshot
+  });
 
   // Atalhos globais de teclado fieis ao PainelDeposito360 (F2, F8, Escape)
   useEffect(() => {
@@ -952,7 +806,8 @@ export function App() {
             </div>
           )}
           {abaAtiva === 'master' && isAdmin ? (
-            <AdminMasterTab
+            <Suspense fallback={<div className="panel-card" style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>Carregando Painel Master...</div>}>
+              <AdminMasterTab
               sessao={sessao}
               onNotify={notify}
               onSessaoAtualizada={(nova) => setSessao(nova)}
@@ -985,6 +840,7 @@ export function App() {
                 notify(`Acesso de suporte autorizado na empresa "${emp.nome}".`, 'success');
               }}
             />
+            </Suspense>
           ) : !snapshot ? (
             <div className="panel-card" style={{ textAlign: 'center', padding: 40, color: 'var(--text-muted)' }}>
               Carregando dados em tempo real...
@@ -1366,37 +1222,41 @@ export function App() {
               )}
 
               {abaAtiva === 'estoque' && (
-                <EstoqueTab
-                  sessao={sessao}
-                  produtos={snapshot.produtos}
-                  compras={snapshot.compras || []}
-                  podeEditar={!isOperador}
-                  abrirCompraAoEntrar={abrirCompraAoEntrar}
-                  onConsumirAbrirCompra={() => setAbrirCompraAoEntrar(false)}
-                  onNotify={notify}
-                  onAtualizar={() => carregarDados(sessao)}
-                />
+                <Suspense fallback={<div className="panel-card" style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>Carregando Estoque...</div>}>
+                  <EstoqueTab
+                    sessao={sessao}
+                    produtos={snapshot.produtos}
+                    compras={snapshot.compras || []}
+                    podeEditar={!isOperador}
+                    abrirCompraAoEntrar={abrirCompraAoEntrar}
+                    onConsumirAbrirCompra={() => setAbrirCompraAoEntrar(false)}
+                    onNotify={notify}
+                    onAtualizar={() => carregarDados(sessao)}
+                  />
+                </Suspense>
               )}
 
               {abaAtiva === 'financeiro' && !isOperador && (
-                <FinanceiroTab
-                  sessao={sessao}
-                  snapshot={snapshot}
-                  subAbaInicial={financeiroSubAba}
-                  subAbaNavTick={financeiroNavTick}
-                  onIrConferencia={() => {
-                    setAbrirConfAoEntrar(true);
-                    setAbaAtiva('central');
-                    setMostrarMenuModulos(false);
-                  }}
-                  onIrFechamentoFiscal={() => {
-                    setAbrirFiscalAoEntrar(true);
-                    setAbaAtiva('central');
-                    setMostrarMenuModulos(false);
-                  }}
-                  onNotify={notify}
-                  onAtualizar={() => carregarDados(sessao)}
-                />
+                <Suspense fallback={<div className="panel-card" style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>Carregando Financeiro...</div>}>
+                  <FinanceiroTab
+                    sessao={sessao}
+                    snapshot={snapshot}
+                    subAbaInicial={financeiroSubAba}
+                    subAbaNavTick={financeiroNavTick}
+                    onIrConferencia={() => {
+                      setAbrirConfAoEntrar(true);
+                      setAbaAtiva('central');
+                      setMostrarMenuModulos(false);
+                    }}
+                    onIrFechamentoFiscal={() => {
+                      setAbrirFiscalAoEntrar(true);
+                      setAbaAtiva('central');
+                      setMostrarMenuModulos(false);
+                    }}
+                    onNotify={notify}
+                    onAtualizar={() => carregarDados(sessao)}
+                  />
+                </Suspense>
               )}
 
               {abaAtiva === 'clientes' && !isOperador && (
@@ -1423,35 +1283,39 @@ export function App() {
               )}
 
               {abaAtiva === 'central' && (
-                <CentralOperacionalTab
-                  sessao={sessao}
-                  snapshot={snapshot}
-                  podeVerGestao={!isOperador}
-                  statusSync={statusSync}
-                  abrirFiscalAoEntrar={abrirFiscalAoEntrar}
-                  onLimparAbrirFiscal={() => setAbrirFiscalAoEntrar(false)}
-                  abrirConfAoEntrar={abrirConfAoEntrar}
-                  onLimparAbrirConf={() => setAbrirConfAoEntrar(false)}
-                  onIrAba={(aba) => {
-                    setAbaAtiva(aba as AbaAtiva);
-                    setMostrarMenuModulos(false);
-                  }}
-                  onAbrirCompra={() => {
-                    setAbrirCompraAoEntrar(true);
-                    setAbaAtiva('estoque');
-                    setMostrarMenuModulos(false);
-                  }}
-                  onRecalcularEstoque={handleRecalcularEstoqueCentral}
-                  onGerarPacoteRelatorios={() => void handleGerarPacoteCentral()}
-                  onFazerBackupLocal={handleBackupLocalCentral}
-                  onSincronizarDrive={handleSincronizarDriveCentral}
-                  onNotify={notify}
-                  onAtualizar={() => carregarDados(sessao)}
-                />
+                <Suspense fallback={<div className="panel-card" style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>Carregando Central Operacional...</div>}>
+                  <CentralOperacionalTab
+                    sessao={sessao}
+                    snapshot={snapshot}
+                    podeVerGestao={!isOperador}
+                    statusSync={statusSync}
+                    abrirFiscalAoEntrar={abrirFiscalAoEntrar}
+                    onLimparAbrirFiscal={() => setAbrirFiscalAoEntrar(false)}
+                    abrirConfAoEntrar={abrirConfAoEntrar}
+                    onLimparAbrirConf={() => setAbrirConfAoEntrar(false)}
+                    onIrAba={(aba) => {
+                      setAbaAtiva(aba as AbaAtiva);
+                      setMostrarMenuModulos(false);
+                    }}
+                    onAbrirCompra={() => {
+                      setAbrirCompraAoEntrar(true);
+                      setAbaAtiva('estoque');
+                      setMostrarMenuModulos(false);
+                    }}
+                    onRecalcularEstoque={handleRecalcularEstoqueCentral}
+                    onGerarPacoteRelatorios={() => void handleGerarPacoteCentral()}
+                    onFazerBackupLocal={handleBackupLocalCentral}
+                    onSincronizarDrive={handleSincronizarDriveCentral}
+                    onNotify={notify}
+                    onAtualizar={() => carregarDados(sessao)}
+                  />
+                </Suspense>
               )}
 
               {abaAtiva === 'relatorios' && !isOperador && (
-                <RelatoriosTab sessao={sessao} snapshot={snapshot} statusSync={statusSync} onNotify={notify} />
+                <Suspense fallback={<div className="panel-card" style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>Carregando Relatórios...</div>}>
+                  <RelatoriosTab sessao={sessao} snapshot={snapshot} statusSync={statusSync} onNotify={notify} />
+                </Suspense>
               )}
 
               {abaAtiva === 'monitor' && (
@@ -1465,15 +1329,17 @@ export function App() {
               )}
 
               {abaAtiva === 'config' && isDonoOuAdmin && (
-                <ConfigTab
-                  sessao={sessao}
-                  snapshot={snapshot}
-                  statusSync={statusSync}
-                  onNotify={notify}
-                  onRefreshSyncStatus={() => atualizarStatusSync(sessao)}
-                  onUnidadesAtualizadas={handleUnidadesAtualizadas}
-                  onAtualizarDados={() => carregarDados(sessao)}
-                />
+                <Suspense fallback={<div className="panel-card" style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>Carregando Configurações...</div>}>
+                  <ConfigTab
+                    sessao={sessao}
+                    snapshot={snapshot}
+                    statusSync={statusSync}
+                    onNotify={notify}
+                    onRefreshSyncStatus={() => atualizarStatusSync(sessao)}
+                    onUnidadesAtualizadas={handleUnidadesAtualizadas}
+                    onAtualizarDados={() => carregarDados(sessao)}
+                  />
+                </Suspense>
               )}
             </>
           )}

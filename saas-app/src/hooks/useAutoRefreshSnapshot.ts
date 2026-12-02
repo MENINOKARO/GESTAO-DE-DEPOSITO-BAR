@@ -1,0 +1,148 @@
+import { useEffect } from 'react';
+import type { PainelSnapshot, SessaoAtiva } from '../types/domain';
+import { getSupabaseClient } from '../services/supabaseClient';
+import { localFolderService, salvarArquivoNaPastaLocal } from '../services/localFolderService';
+import { acordarEvolutionServer } from '../services/whatsappEvolutionService';
+import { registrarErroOperacional } from '../services/loggerService';
+import { obterSubpastaMesAtual } from '../utils/formatters';
+
+interface UseAutoRefreshSnapshotParams {
+  sessao: SessaoAtiva | null;
+  snapshot: PainelSnapshot | null;
+  carregarDados: (sessaoAlvo: SessaoAtiva, silencioso?: boolean) => Promise<void>;
+  atualizarFatiaSnapshot: (
+    sessaoAlvo: SessaoAtiva,
+    fatia: 'comandas' | 'delivery' | 'produtos' | 'clientes'
+  ) => Promise<void>;
+}
+
+export function useAutoRefreshSnapshot({
+  sessao,
+  snapshot,
+  carregarDados,
+  atualizarFatiaSnapshot
+}: UseAutoRefreshSnapshotParams): void {
+  // Backup automático diário quando backupAuto está ativo
+  useEffect(() => {
+    if (!snapshot || !sessao || !snapshot.configsExtras.backupAuto) return;
+    const empId = sessao.unidadeAtivaId;
+    const hojeYmd = new Date().toISOString().slice(0, 10);
+    const keyUlt = `gn360_ultimo_backup_auto_${empId}`;
+    const ult = localStorage.getItem(keyUlt) || '';
+    if (ult.slice(0, 10) === hojeYmd) return;
+
+    void (async () => {
+      try {
+        const pastaSt = await localFolderService.obterStatus();
+        if (!pastaSt.conectado) return;
+        const json = JSON.stringify(snapshot, null, 2);
+        const nomeArq = `Backup_Auto_${snapshot.empresa.nome.replace(/\s+/g, '_')}_${hojeYmd}.json`;
+        const res = await salvarArquivoNaPastaLocal(
+          snapshot.empresa.nome,
+          'Backup',
+          obterSubpastaMesAtual(),
+          nomeArq,
+          json
+        );
+        if (res.ok) {
+          localStorage.setItem(keyUlt, new Date().toISOString());
+        }
+      } catch (err) {
+        registrarErroOperacional('useAutoRefreshSnapshot.backupAutomaticoLocal', err, { empresaId: snapshot.empresa.id }, 'aviso');
+      }
+    })();
+  }, [snapshot, sessao]);
+
+  // Keep-alive Evolution API: evita hibernação do servidor enquanto o painel está aberto
+  useEffect(() => {
+    if (!sessao) return;
+    const empId = sessao.unidadeAtivaId;
+    const ping = () => {
+      const evoUrl = (localStorage.getItem(`gn360_evo_url_${empId}`) || '').trim();
+      const evoKey = (localStorage.getItem(`gn360_evo_key_${empId}`) || '').trim();
+      if (evoUrl) {
+        void acordarEvolutionServer(evoUrl, evoKey);
+      }
+    };
+    ping();
+    const timer = window.setInterval(ping, 10 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [sessao]);
+
+  // Sincronização em tempo real entre painéis abertos (Supabase Realtime + Foco + Fallback rápido 10s)
+  useEffect(() => {
+    if (!sessao) return;
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    const tabelaPendenteRef = { valor: '' };
+    const agendarRefreshSilencioso = (tabela = '') => {
+      if (tabela) {
+        tabelaPendenteRef.valor = tabelaPendenteRef.valor && tabelaPendenteRef.valor !== tabela ? 'ALL' : tabela;
+      } else {
+        tabelaPendenteRef.valor = 'ALL';
+      }
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        const alvo = tabelaPendenteRef.valor;
+        tabelaPendenteRef.valor = '';
+        if (alvo === 'comandas' || alvo === 'comanda_itens') {
+          void atualizarFatiaSnapshot(sessao, 'comandas');
+        } else if (alvo === 'delivery' || alvo === 'delivery_itens') {
+          void atualizarFatiaSnapshot(sessao, 'delivery');
+        } else if (alvo === 'produtos') {
+          void atualizarFatiaSnapshot(sessao, 'produtos');
+        } else if (alvo === 'clientes') {
+          void atualizarFatiaSnapshot(sessao, 'clientes');
+        } else {
+          void carregarDados(sessao, true);
+        }
+      }, 300);
+    };
+
+    const client = sessao.modoBanco === 'SUPABASE' ? getSupabaseClient() : null;
+    const channel = client
+      ? client
+          .channel(`gn360-live-${sessao.unidadeAtivaId}`)
+          .on(
+            'postgres_changes',
+            { event: '*', schema: 'public', filter: `empresa_id=eq.${sessao.unidadeAtivaId}` },
+            (payload) => agendarRefreshSilencioso(String(payload?.table || ''))
+          )
+          .subscribe()
+      : null;
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        agendarRefreshSilencioso();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+
+    // Fallback leve a cada 10s caso alguma tabela não tenha Realtime habilitado no Supabase
+    const fastInterval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void carregarDados(sessao, true);
+      }
+    }, 10000);
+
+    return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      window.clearInterval(fastInterval);
+      if (client && channel) {
+        void client.removeChannel(channel);
+      }
+    };
+  }, [sessao, carregarDados, atualizarFatiaSnapshot]);
+
+  // Auto-Refresh completo conforme configurado na aba CONFIG
+  useEffect(() => {
+    if (!sessao || !snapshot?.configsExtras.autoRefresh) return;
+    const min = Math.max(1, Number(snapshot.configsExtras.intervaloRefreshMin) || 5);
+    const id = window.setInterval(() => {
+      void carregarDados(sessao, true);
+    }, min * 60000);
+    return () => window.clearInterval(id);
+  }, [sessao, snapshot?.configsExtras.autoRefresh, snapshot?.configsExtras.intervaloRefreshMin, carregarDados]);
+}

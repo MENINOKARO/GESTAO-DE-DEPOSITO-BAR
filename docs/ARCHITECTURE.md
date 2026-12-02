@@ -68,23 +68,24 @@ flowchart LR
 
 | Componente | Responsabilidade |
 | :--- | :--- |
-| `App.tsx` | Orquestração global de sessão, menu principal em cards, barra KPI com ocultação de valores, Realtime granular, auto-print Delivery, backup automático e keep-alive Evolution. |
+| `App.tsx` | Orquestração global de sessão, menu principal em cards, barra KPI com ocultação de valores e carregamento sob demanda (`React.lazy` + `Suspense`) das abas pesadas (`AdminMasterTab`, `FinanceiroTab`, `EstoqueTab`, `CentralOperacionalTab`, `RelatoriosTab`, `ConfigTab`). |
+| `hooks/useAutoRefreshSnapshot.ts` / `useAutoPrintQueue.ts` | Hooks customizados extraídos do `App.tsx` para Realtime/polling/backup automático/keep-alive Evolution e fila global de auto-impressão Delivery. |
 | `LoginScreen.tsx` | Autenticação multi-tenant, seleção de unidade e fluxo inicial de acesso. |
 | `Header.tsx` | Cabeçalho operacional com seletor de unidade, status de sincronização, atalhos financeiros/config e link seguro para planilha. |
 | `PdvTab.tsx` | Frente de caixa (PDV Balcão), carrinho, seleção de cliente/pagamento e emissão de venda direta. |
-| `ComandasTab.tsx` | Abertura, lançamento de itens, abatimentos parciais, fechamento e histórico de comandas de balcão. |
-| `DeliveryTab.tsx` | Criação de pedidos Delivery, fila por ordem cronológica, despacho com motoboy, lembrete PIX e atalhos para monitores. |
+| `ComandasTab.tsx` + `comandas/*` | Orquestrador + hook `useComandas` e subcomponentes (`ComandasAbertasGrid`, `ComandaDetalhesModal`, `FechamentoDivisaoModal`, `ComandasEncerradasList`). |
+| `DeliveryTab.tsx` + `delivery/*` | Orquestrador + hook `useDelivery` e subcomponentes (`EntregadoresResumoBar`, `NovoPedidoDeliveryModal`, `DeliveryKanbanList`). |
 | `MonitorTab.tsx` | Tela de produção (`Monitor Preparo`) para comandas e pedidos Delivery em preparo. |
 | `MonitorDeliveryTab.tsx` | Tela de expedição/motoboys (`Monitor Delivery`) e gestão em 3 cards (`Em Rota`, `Cadastrar Motoboy`, `Motoboys Cadastrados`). |
-| `EstoqueTab.tsx` | Catálogo de produtos, preços/margens, validades, entrada de compras e recálculo de estoque. |
-| `FinanceiroTab.tsx` | Navegação em 5 cards: `Extrato do Caixa`, `Contas a Pagar` (incluindo comissões e taxas de motoboy), `Contas a Receber / Fiados`, `Conferência de Caixa` e `Fechamento Fiscal`. |
-| `CentralOperacionalTab.tsx` | Painel Inteligente com Conferência de Caixa, Fechamento Fiscal mensal e Central de Relatórios. |
+| `EstoqueTab.tsx` + `estoque/*` | Orquestrador + hook `useEstoque` e subcomponentes (`ProdutosCatalogoTable`, `ProdutoFormModal`, `EntradaNotaFiscalModal`, `MovimentacoesValidadePanel`). |
+| `FinanceiroTab.tsx` + `financeiro/*` | Orquestrador + hook `useFinanceiro` e subcomponentes (`ComissoesTaxasSection`, `ContasPagarSection`, `ContasReceberFiadoSection`, `CaixaMovimentacaoPanel`, `FinanceiroModals`, `FinanceiroReceberModals`). |
+| `CentralOperacionalTab.tsx` + `central-operacional/*` | Orquestrador + hook `useCentralOperacional` e subcomponentes (`PainelInteligenteView`, `ConferenciaCaixaView`, `FechamentoFiscalView`, `CentralRelatoriosView`). |
 | `RelatoriosTab.tsx` | Geração e exportação de relatórios PDF/térmicos com carga sob demanda de histórico para períodos > 7 dias. |
 | `ClientesTab.tsx` | Cadastro/gestão de clientes, controle de fiado e visualização de avaliações de atendimento (Dono). |
 | `EquipeTab.tsx` | Gestão de colaboradores, perfis (`DONO`, `GERENTE`, `VENDEDOR`, `MONITOR_PREPARO`, `MONITOR_DELIVERY`) e detecção de Telegram Chat ID. |
-| `ConfigTab.tsx` | Containers separados para Assinatura, Dados da Empresa, PIX/Taxa Delivery, Telegram, WhatsApp Evolution, Impressora Térmica, Google Drive/Planilha e Backup. |
+| `ConfigTab.tsx` + `config/*` | Orquestrador + hook `useConfigTab` e subcomponentes (`ConfigEmpresaForm`, `ConfigImpressoraTermica`, `ConfigIntegracoesBotDrive`, `DiagnosticoLogsPanel`). |
 | `DashboardTab.tsx` | Panorama 360° com KPIs financeiros, recebimentos por forma de pagamento, demonstrativo por modo de venda, alertas de validade e fechamento fiscal. |
-| `AdminMasterTab.tsx` | Painel SaaS global exclusivo do `ADMIN` (gestão de empresas, planos, cobrança MRR/por movimentação e acesso de suporte). |
+| `AdminMasterTab.tsx` + `admin-master/*` | Orquestrador + hook `useAdminMaster` e subcomponentes (`MasterResumoKpis`, `EmpresasLicencasTable`, `FaturasComprovantesModal`, `SuporteRemotoPanel`, `PerfilConfigSaasPanel`, `AdminCadastrosModals`). |
 | `PagamentoAssinaturaCard.tsx` | Fluxo de pagamento e envio de comprovante de assinatura SaaS. |
 | `ClienteQuickModal.tsx` / `PixPaymentBox.tsx` / `NumberStepper.tsx` / `BoasVindasOnboarding.tsx` | Modais e widgets reutilizáveis de apoio operacional. |
 
@@ -110,12 +111,12 @@ flowchart LR
 ### Melhorias Críticas Já Aplicadas
 - **Segurança & Auth:** remoção do fallback hardcoded `'admin123'` em `autenticacao_usuarios.gs` e `authRepo.ts`, filtro explícito por `chave`/tenant na leitura de `public.config` em `obterSnapshotUnidade()`, migration `20261201_config_rls_multi_tenant.sql`, migration `20261202_auth_bcrypt_pgcrypto.sql` (hash bcrypt via `pgcrypto` com RPCs `autenticar_usuario` e `definir_senha_usuario` e upgrade transparente de SHA-256 legado) e `allowMixedContent` desativado em produção no `saas-app/capacitor.config.ts`.
 - **Performance:** substituição de `select('*')` por colunas explícitas em `obterSnapshotUnidade()`, janela de 7 dias para `comandas`/`delivery` fechados (com carga sob demanda em `RelatoriosTab.tsx`) e atualização incremental via `atualizarFatiaSnapshot` no `App.tsx`.
-- **Modularização & Observabilidade:** fatiamento do antigo `dataRepository.ts` (~7.765 linhas) em repositórios modulares por domínio sob `saas-app/src/services/repositories/` (com barrel retrocompatível), criação de `loggerService.ts` e substituição de blocos `catch {}` silenciosos por `registrarErroOperacional`.
+- **Modularização & Observabilidade:** fatiamento do antigo `dataRepository.ts` (~7.765 linhas) em repositórios modulares sob `saas-app/src/services/repositories/`, modularização dos 7 maiores módulos do frontend (`AdminMasterTab`, `FinanceiroTab`, `EstoqueTab`, `CentralOperacionalTab`, `ComandasTab`, `DeliveryTab`, `ConfigTab`) com hooks em `src/hooks/` e subcomponentes <= 460 linhas, modularização da Edge Function `bot-pedidos/` (`types.ts`, `webhookParsers.ts`, `messagingClient.ts`, `adminCommands.ts`, `orderStateMachine.ts`, `index.ts` com 124 linhas), criação de `loggerService.ts` + `DiagnosticoLogsPanel.tsx` e substituição de blocos `catch {}` silenciosos por `registrarErroOperacional`.
+- **Code-Splitting (Vite):** `React.lazy` + `Suspense` em `App.tsx` e `manualChunks` (`vendor-react`, `vendor-supabase`, `vendor-pdf`) em `vite.config.ts`, reduzindo o bundle principal inicial de ~1,49 MB para ~425 kB (~115 kB gzip).
 - **Governança & Legado:** criação de `AGENTS.md` com as 6 regras oficiais do projeto e isolamento dos scripts `.gs`/`.html` obsoletos em `_legado_apps_script/` (com `.geminiignore` e `.claspignore`).
 
 ### Dívida Técnica Remanescente (Roadmap)
-1. **Modularização de Componentes > 1.000 linhas (`Média`):** extrair subcomponentes e hooks customizados de `AdminMasterTab.tsx`, `FinanceiroTab.tsx`, `EstoqueTab.tsx`, `App.tsx`, `CentralOperacionalTab.tsx`, `ComandasTab.tsx`, `ConfigTab.tsx` e `DeliveryTab.tsx`, além de modularizar a Edge Function `bot-pedidos/index.ts`.
-2. **Code-Splitting (`Baixa`):** aplicar `React.lazy` e `manualChunks` no Vite para reduzir o bundle único (~1,49 MB).
+1. **Modularização Incremental (`Baixa`):** fatiar futuramente `PdvTab.tsx` (933 linhas), `EquipeTab.tsx` (736 linhas), `ClientesTab.tsx` (640 linhas) e `orderStateMachine.ts` (871 linhas) quando receberem novas features.
 
 ---
 
