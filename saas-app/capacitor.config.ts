@@ -8,7 +8,7 @@ const config: CapacitorConfig = {
     androidScheme: 'https'
   },
   android: {
-    allowMixedContent: true
+    allowMixedContent: process.env.NODE_ENV !== 'production' && process.env.CAPACITOR_ALLOW_MIXED_CONTENT === 'true'
   }
 };
 
