@@ -53,6 +53,7 @@ import {
   DEFAULT_GAS_WEBAPP_URL,
   dispararSyncPlanilhaBackground
 } from './sheetBridgeService';
+import { registrarErroOperacional } from './loggerService';
 import { salvarArquivoNaPastaLocal } from './localFolderService';
 import { enviarComprovanteDespesaParaDrive } from './googleDriveMirrorService';
 
@@ -84,7 +85,8 @@ function carregarConfigsExtrasLocal(empresaId: string): ConfigsSistemaExtras {
     if (raw) {
       return { ...defaults, ...(JSON.parse(raw) as Partial<ConfigsSistemaExtras>) };
     }
-  } catch {
+  } catch (err) {
+    registrarErroOperacional('dataRepository.carregarConfigsExtrasLocal', err, undefined, 'aviso');
     // ignore storage errors
   }
   return defaults;
@@ -343,7 +345,8 @@ function loadLocalDb(): LocalDatabase {
     if (raw) {
       return JSON.parse(raw) as LocalDatabase;
     }
-  } catch {
+  } catch (err) {
+    registrarErroOperacional('dataRepository.loadLocalDb', err, undefined, 'aviso');
     // ignore parse failure
   }
   const seeded = seedLocalDatabase();
@@ -378,7 +381,8 @@ export function recuperarSessaoLocal(): SessaoAtiva | null {
       setSupabaseTenantHeaders(sessao.token, sessao.unidadeAtivaId);
     }
     return sessao;
-  } catch {
+  } catch (err) {
+    registrarErroOperacional('dataRepository.recuperarSessaoLocal', err, undefined, 'critico');
     return null;
   }
 }
@@ -457,7 +461,8 @@ export async function verificarSetupInicial(
             nomeEmpresa: payload.nome_empresa || ''
           };
         }
-      } catch {
+      } catch (err) {
+        registrarErroOperacional('dataRepository.verificarSetupInicial', err, undefined, 'aviso');
         // fallback local abaixo
       }
     }
@@ -650,7 +655,7 @@ export async function concluirSetupBoasVindas(payload: {
           p_usuario_id: res.usuario.id,
           p_nova_senha: payload.senhaDono.trim()
         })
-        .then(undefined, () => null);
+        .then(undefined, (err) => registrarErroOperacional('dataRepository.definirSenhaUsuarioRpc', err, undefined, 'critico'));
       const sessao: SessaoAtiva = {
         token: res.token,
         usuario: res.usuario,
@@ -760,7 +765,8 @@ export async function cadastrarNovaEmpresaTrial(payload: {
 
       try {
         localStorage.setItem(`gn360_boas_vindas_${empId}`, '1');
-      } catch {
+      } catch (err) {
+        registrarErroOperacional('dataRepository.cadastrarNovaEmpresaTrial', err, undefined, 'aviso');
         // ignore
       }
       return autenticarUsuario(uname, senhaLimpa, true);
@@ -848,7 +854,8 @@ export async function solicitarRecuperacaoSenha(
           }
         });
         if ((emailRes as { ok?: boolean } | null)?.ok) enviouEmail = true;
-      } catch {
+      } catch (err) {
+        registrarErroOperacional('dataRepository.solicitarRecuperacaoSenha', err, undefined, 'aviso');
         // fallback para Telegram se Edge Function ainda não estiver publicada
       }
     }
@@ -1434,7 +1441,8 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
     try {
       const rawVal = cfgMap[`PRODUTOS_VALIDADE_${empId.toUpperCase()}`];
       if (rawVal) validadesMap = JSON.parse(rawVal) as Record<string, string>;
-    } catch {
+    } catch (err) {
+      registrarErroOperacional('dataRepository.obterSnapshotUnidade', err, undefined, 'aviso');
       validadesMap = lerJsonLocalStorage<Record<string, string>>(`gn360_validades_${empId}`, {});
     }
 
@@ -1442,7 +1450,8 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
     try {
       const rawUsr = cfgMap[`USUARIOS_CONTATOS_${empId.toUpperCase()}`];
       if (rawUsr) contatosUsrMap = JSON.parse(rawUsr) as Record<string, { telegram_chat_id?: string; whatsapp_id?: string }>;
-    } catch {
+    } catch (err) {
+      registrarErroOperacional('dataRepository.obterSnapshotUnidade', err, undefined, 'aviso');
       contatosUsrMap = lerJsonLocalStorage<Record<string, { telegram_chat_id?: string; whatsapp_id?: string }>>(
         `gn360_usr_contatos_${empId}`,
         {}
@@ -1455,7 +1464,8 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
         if (Array.isArray(mbParsed)) {
           gravarJsonLocalStorage(`gn360_motoboys_${empId}`, mbParsed);
         }
-      } catch {
+      } catch (err) {
+        registrarErroOperacional('dataRepository.obterSnapshotUnidade', err, undefined, 'aviso');
         // ignore
       }
     }
@@ -1980,7 +1990,8 @@ async function higienizarIdsUsuariosGenericos(
       if (!insErr) {
         try {
           await client.from('sessoes').update({ usuario_id: novoId }).eq('usuario_id', antigoId);
-        } catch {
+        } catch (err) {
+          registrarErroOperacional('dataRepository.higienizarIdsUsuariosGenericos', err, undefined, 'aviso');
           // ignore
         }
         if (contatosMapa[antigoId]) {
@@ -2092,7 +2103,8 @@ export async function salvarProduto(
         delete mapaVal[registro.id];
       }
       await gravarChaveConfigSaas(clientProd, keyVal, localKeyVal, mapaVal);
-    } catch {
+    } catch (err) {
+      registrarErroOperacional('dataRepository.salvarProduto', err, undefined, 'aviso');
       // non-blocking
     }
     await clientProd.from('auditoria_logs').insert({
@@ -2991,7 +3003,7 @@ export async function pagarContaPagar(
       const blob = new Blob([bytes], { type: comprovante.mimeType || 'application/octet-stream' });
 
       const anoMes = `${agora.slice(0, 4)}-${agora.slice(5, 7)}`;
-      await salvarArquivoNaPastaLocal(sessao.empresa.nome, 'Despesas', anoMes, nomeArq, blob).catch(() => null);
+      await salvarArquivoNaPastaLocal(sessao.empresa.nome, 'Despesas', anoMes, nomeArq, blob).catch((err) => { registrarErroOperacional('dataRepository.operacaoSecundaria', err, undefined, 'aviso'); return null; });
 
       const drv = await enviarComprovanteDespesaParaDrive(
         empId,
@@ -2999,7 +3011,7 @@ export async function pagarContaPagar(
         nomeArq,
         blob,
         comprovante.mimeType
-      ).catch(() => ({ ok: false, fileUrl: '' }));
+      ).catch((err) => { registrarErroOperacional('dataRepository.enviarComprovanteDespesaParaDrive', err, undefined, 'aviso'); return { ok: false, fileUrl: '' }; });
       if (drv.ok && drv.fileUrl) {
         comprovanteUrl = drv.fileUrl;
       } else {
@@ -3017,15 +3029,16 @@ export async function pagarContaPagar(
               mimeType: comprovante.mimeType,
               fileName: `Despesas_${nomeArq}`
             })
-          }).catch(() => null);
+          }).catch((err) => { registrarErroOperacional('dataRepository.operacaoSecundaria', err, undefined, 'aviso'); return null; });
           if (resp) {
-            const j = (await resp.json().catch(() => ({}))) as { ok?: boolean; fileUrl?: string };
+            const j = (await resp.json().catch((err) => { registrarErroOperacional('dataRepository.parseRespostaJson', err, undefined, 'aviso'); return {}; })) as { ok?: boolean; fileUrl?: string };
             if (j.ok && j.fileUrl) comprovanteUrl = j.fileUrl;
           }
         }
       }
       infoComprovante = comprovanteUrl ? ` | Comprovante: ${comprovanteUrl}` : ` | Comprovante local: Despesas/${anoMes}/${nomeArq}`;
-    } catch {
+    } catch (err) {
+      registrarErroOperacional('dataRepository.pagarContaPagar', err, undefined, 'aviso');
       infoComprovante = ` | Comprovante: ${nomeArq}`;
     }
   }
@@ -3346,7 +3359,7 @@ export async function criarUsuarioEquipe(
         p_usuario_id: novoUser.id,
         p_nova_senha: dados.senha.trim()
       })
-      .then(undefined, () => null);
+      .then(undefined, (err) => registrarErroOperacional('dataRepository.definirSenhaUsuarioRpc', err, undefined, 'critico'));
     if (tgId || zapId) {
       try {
         const keyUsr = `USUARIOS_CONTATOS_${empId.toUpperCase()}`;
@@ -3359,7 +3372,8 @@ export async function criarUsuarioEquipe(
         );
         mapa[novoUser.id] = { telegram_chat_id: tgId, whatsapp_id: zapId };
         await gravarChaveConfigSaas(client, keyUsr, localKeyUsr, mapa);
-      } catch {
+      } catch (err) {
+        registrarErroOperacional('dataRepository.criarUsuarioEquipe', err, undefined, 'aviso');
         // non-blocking
       }
     }
@@ -3493,7 +3507,8 @@ export async function salvarConfiguracoesEmpresa(
         if (rowsEmpCfg.length > 0) {
           await client.from('config').upsert(rowsEmpCfg, { onConflict: 'chave' });
         }
-      } catch {
+      } catch (err) {
+        registrarErroOperacional('dataRepository.salvarConfiguracoesEmpresa', err, undefined, 'aviso');
         // non-blocking
       }
     }
@@ -3574,7 +3589,8 @@ export async function salvarConfiguracoesEmpresa(
               .eq('chave', row.chave);
           }
         }
-      } catch {
+      } catch (err) {
+        registrarErroOperacional('dataRepository.salvarConfiguracoesEmpresa', err, undefined, 'aviso');
         // Sync com tabela legada config não bloqueia gravação multi-tenant em empresas
       }
     }
@@ -4698,7 +4714,8 @@ async function notificarStatusDeliveryCliente(
         });
       }
     }
-  } catch {
+  } catch (err) {
+    registrarErroOperacional('dataRepository.notificarStatusDeliveryCliente', err, undefined, 'aviso');
     // non-blocking
   }
 }
@@ -4714,7 +4731,8 @@ export async function notificarEquipePedidoProntoKds(
     const destino = tipo === 'COMANDA' ? 'Balcão / Garçom' : 'Expedição / Entregador';
     const msg = `${icone} <b>PEDIDO PRONTO NO PREPARO!</b>\n📌 <b>${tipo} #${codigo}</b>\n👤 Cliente: <b>${clienteNome}</b>\n➡️ Direcionar para: <b>${destino}</b>`;
     await enviarMensagemTelegram(sessao.empresa, msg);
-  } catch {
+  } catch (err) {
+    registrarErroOperacional('dataRepository.notificarEquipePedidoProntoKds', err, undefined, 'aviso');
     // non-blocking
   }
 }
@@ -5008,7 +5026,8 @@ async function obterTextoPendenciaNfTelegram(
       .map((p) => `• ${p.idCompra} (${p.fornecedor} — ${formatarMoeda(p.valorTotal)})`)
       .join('\n');
     return `\n\n📄 <b>Compras sem Nota Fiscal anexada (${pendentes.length}):</b>\n${amostra}${pendentes.length > 4 ? `\n<i>...e mais ${pendentes.length - 4} compra(s).</i>` : ''}`;
-  } catch {
+  } catch (err) {
+    registrarErroOperacional('dataRepository.obterTextoPendenciaNfTelegram', err, undefined, 'aviso');
     return '';
   }
 }
@@ -5921,7 +5940,8 @@ export async function editarUsuarioEquipe(
       );
       mapa[usuarioAlvo.id] = { telegram_chat_id: tgId, whatsapp_id: zapId };
       await gravarChaveConfigSaas(client, keyUsr, localKeyUsr, mapa);
-    } catch {
+    } catch (err) {
+      registrarErroOperacional('dataRepository.editarUsuarioEquipe', err, undefined, 'aviso');
       // non-blocking
     }
     if (dados.novaSenha && dados.novaSenha.trim().length >= 4) {
@@ -5930,7 +5950,7 @@ export async function editarUsuarioEquipe(
           p_usuario_id: usuarioAlvo.id,
           p_nova_senha: dados.novaSenha.trim()
         })
-        .then(undefined, () => null);
+        .then(undefined, (err) => registrarErroOperacional('dataRepository.definirSenhaUsuarioRpc', err, undefined, 'critico'));
     }
     notificarPlanilhaPosMutacao(sessao);
     return { ok: true, msg: `Dados de ${dados.nome} atualizados!` };
@@ -6215,7 +6235,8 @@ function lerJsonLocalStorage<T>(chave: string, fallback: T): T {
     const raw = localStorage.getItem(chave);
     if (!raw) return fallback;
     return JSON.parse(raw) as T;
-  } catch {
+  } catch (err) {
+    registrarErroOperacional('dataRepository.lerJsonLocalStorage', err, undefined, 'aviso');
     return fallback;
   }
 }
@@ -6223,7 +6244,8 @@ function lerJsonLocalStorage<T>(chave: string, fallback: T): T {
 function gravarJsonLocalStorage<T>(chave: string, val: T): void {
   try {
     localStorage.setItem(chave, JSON.stringify(val));
-  } catch {
+  } catch (err) {
+    registrarErroOperacional('dataRepository.gravarJsonLocalStorage', err, undefined, 'aviso');
     // ignore storage quota errors
   }
 }
@@ -6246,7 +6268,8 @@ async function lerChaveConfigSaas<T>(
         gravarJsonLocalStorage(chaveLocal, parsed);
         return parsed;
       }
-    } catch {
+    } catch (err) {
+      registrarErroOperacional('dataRepository.lerChaveConfigSaas', err, undefined, 'aviso');
       // fallback local
     }
   }
@@ -6270,7 +6293,8 @@ async function gravarChaveConfigSaas<T>(
         },
         { onConflict: 'chave' }
       );
-    } catch {
+    } catch (err) {
+      registrarErroOperacional('dataRepository.gravarChaveConfigSaas', err, undefined, 'aviso');
       // ignore if config table is restricted
     }
   }
@@ -6425,7 +6449,8 @@ export async function registrarIndicacaoEmpresa(
         (row: { id: string }) => gerarCodigoIndicacaoEmpresa(row.id) === codigoNorm
       );
       if (found?.id) indicadorId = found.id;
-    } catch {
+    } catch (err) {
+      registrarErroOperacional('dataRepository.registrarIndicacaoEmpresa', err, undefined, 'aviso');
       // ignore if RLS blocks anon select
     }
   }
@@ -6599,7 +6624,8 @@ export async function vincularChatIdDonoAutomatico(
     if (dono?.id) {
       try {
         await client.from('usuarios').update({ telegram_chat_id: chatLimpo }).eq('id', dono.id);
-      } catch {
+      } catch (err) {
+        registrarErroOperacional('dataRepository.vincularChatIdDonoAutomatico', err, undefined, 'aviso');
         // coluna opcional pode não existir em bancos antigos; salva em USUARIOS_CONTATOS abaixo
       }
       const keyUsr = `USUARIOS_CONTATOS_${empId.toUpperCase()}`;
@@ -6752,7 +6778,8 @@ export async function notificarMotoboyDespachoWhatsApp(
         }
       );
       if (resp.ok) return { ok: true, viaApi: true };
-    } catch {
+    } catch (err) {
+      registrarErroOperacional('dataRepository.notificarMotoboyDespachoWhatsApp', err, undefined, 'aviso');
       // fallback waUrl
     }
   }
@@ -6808,7 +6835,8 @@ async function enviarMensagemCanalPedido(
         canal = String(parsed.canal || '');
         chatId = String(parsed.chatId || '');
       }
-    } catch {
+    } catch (err) {
+      registrarErroOperacional('dataRepository.enviarMensagemCanalPedido', err, undefined, 'aviso');
       // ignore
     }
   }
@@ -6838,7 +6866,8 @@ async function enviarMensagemCanalPedido(
           }
         );
         if (r.ok) return { ok: true, viaApi: true };
-      } catch {
+      } catch (err) {
+        registrarErroOperacional('dataRepository.enviarMensagemCanalPedido', err, undefined, 'aviso');
         // fallback waUrl
       }
     }
@@ -6945,7 +6974,8 @@ async function notificarAdminSaasTelegram(cfg: ConfigMasterSaas, mensagem: strin
       } as Empresa,
       mensagem
     );
-  } catch {
+  } catch (err) {
+    registrarErroOperacional('dataRepository.notificarAdminSaasTelegram', err, undefined, 'aviso');
     // non-blocking
   }
 }
@@ -7435,7 +7465,7 @@ export async function salvarMeuPerfilAdmin(
           p_usuario_id: sessao.usuario.id,
           p_nova_senha: dados.novaSenha.trim()
         })
-        .then(undefined, () => null);
+        .then(undefined, (err) => registrarErroOperacional('dataRepository.definirSenhaUsuarioRpc', err, undefined, 'critico'));
     }
   } else {
     const db = loadLocalDb();
@@ -7506,7 +7536,8 @@ export async function solicitarCodigoSuporteAdmin(
         `🔑 <b>Código de autorização: <code>${codigo}</code></b>\n` +
         `<i>Informe este código ao suporte técnico apenas se você autorizou o acesso.</i>`
     );
-  } catch {
+  } catch (err) {
+    registrarErroOperacional('dataRepository.solicitarCodigoSuporteAdmin', err, undefined, 'aviso');
     return { ok: false, msg: 'Falha ao enviar o código de autorização para o Telegram do Dono.' };
   }
 
@@ -7534,7 +7565,8 @@ export async function registrarAcessoSuporteAdmin(
         detalhes: detalhe,
         canal: 'WEB'
       });
-    } catch {
+    } catch (err) {
+      registrarErroOperacional('dataRepository.registrarAcessoSuporteAdmin', err, undefined, 'aviso');
       // non-blocking
     }
   } else {

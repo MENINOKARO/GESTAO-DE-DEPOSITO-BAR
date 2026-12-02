@@ -27,6 +27,7 @@ import type {
   StatusSync,
   ToastMensagem
 } from './types/domain';
+import { registrarErroOperacional } from './services/loggerService';
 import {
   APP_VERSION_SAAS,
   limparSessaoLocal,
@@ -146,8 +147,8 @@ export function App() {
         if (res.ok) {
           localStorage.setItem(keyUlt, new Date().toISOString());
         }
-      } catch {
-        // non-blocking
+      } catch (err) {
+        registrarErroOperacional('App.backupAutomaticoLocal', err, { empresaId: snapshot.empresa.id }, 'aviso');
       }
     })();
   }, [snapshot, sessao]);
@@ -244,7 +245,9 @@ export function App() {
       try {
         const snap = await obterSnapshotUnidade(sessaoAlvo);
         setSnapshot(snap);
-        void obterConfigMasterSaasPublica(sessaoAlvo).then(setConfigMasterPublica).catch(() => {});
+        void obterConfigMasterSaasPublica(sessaoAlvo)
+          .then(setConfigMasterPublica)
+          .catch((err) => registrarErroOperacional('App.obterConfigMasterSaasPublica', err, { empresaId: sessaoAlvo.unidadeAtivaId }, 'aviso'));
         await atualizarStatusSync(sessaoAlvo);
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Erro ao carregar dados da unidade.';
@@ -300,7 +303,8 @@ export function App() {
           }
         }
         await carregarDados(sessaoAlvo, true);
-      } catch {
+      } catch (err) {
+        registrarErroOperacional('App.atualizarFatiaSnapshot', err, { empresaId: sessaoAlvo.unidadeAtivaId, fatia }, 'aviso');
         await carregarDados(sessaoAlvo, true);
       }
     },
@@ -632,7 +636,8 @@ export function App() {
     void boasVindasTick;
     try {
       return localStorage.getItem(`gn360_boas_vindas_${sessao.unidadeAtivaId}`) === '1';
-    } catch {
+    } catch (err) {
+      registrarErroOperacional('App.boasVindasPendente', err, { empresaId: sessao.unidadeAtivaId }, 'aviso');
       return false;
     }
   })();
@@ -721,7 +726,7 @@ export function App() {
                 action: 'LIBERAR_ACESSO_PAINEL',
                 empresa_id: sessao.unidadeAtivaId
               })
-            }).catch(() => null);
+            }).catch((err) => registrarErroOperacional('App.liberarAcessoPainelWebhook', err, { empresaId: sessao.unidadeAtivaId }, 'aviso'));
           }
         }}
         onTrocarUnidade={handleTrocarUnidade}
@@ -1607,7 +1612,8 @@ export function App() {
                       await navigator.clipboard.writeText(printPreview.textoLimpo);
                       notify('Cupom copiado! Cole no app da sua impressora Bluetooth (ex: RawBT).', 'success');
                     }
-                  } catch {
+                  } catch (err) {
+                    registrarErroOperacional('App.compartilharCupom', err, undefined, 'aviso');
                     if (navigator.clipboard) {
                       await navigator.clipboard.writeText(printPreview.textoLimpo);
                       notify('Texto do cupom copiado para a área de transferência!', 'success');
