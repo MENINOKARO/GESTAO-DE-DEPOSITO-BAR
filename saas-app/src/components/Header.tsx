@@ -21,6 +21,7 @@ interface HeaderProps {
   isMasterAdminMode?: boolean;
   somenteMonitor?: boolean;
   linkExternoPlanilhaOuDrive?: string;
+  onAbrirPlanilha?: () => void;
   onTrocarUnidade: (unidadeId: string) => void;
   onSincronizar: () => void;
   onIrParaFinanceiro: () => void;
@@ -38,6 +39,7 @@ export function Header({
   isMasterAdminMode = false,
   somenteMonitor = false,
   linkExternoPlanilhaOuDrive,
+  onAbrirPlanilha,
   onTrocarUnidade,
   onSincronizar,
   onIrParaFinanceiro,
@@ -125,6 +127,7 @@ export function Header({
             href={linkPlanilhaDrive}
             target="_blank"
             rel="noreferrer"
+            onClick={() => onAbrirPlanilha?.()}
             className="status-chip"
             style={{
               textDecoration: 'none',

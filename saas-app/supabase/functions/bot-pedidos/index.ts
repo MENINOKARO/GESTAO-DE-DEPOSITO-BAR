@@ -728,7 +728,7 @@ Deno.serve(async (req) => {
       const ehGerente = perfilUsr === 'GERENTE' || perfilUsr === 'GERENCIAL';
       const hojeYmd = new Date().toISOString().slice(0, 10);
 
-      if ((texto === '/vendas' || texto === '/caixa') && (ehDono || ehGerente)) {
+      if ((texto === '/vendas' || texto === '/caixa' || texto === '/resumo') && (ehDono || ehGerente)) {
         const [{ data: vendasHoje }, { data: fluxoHoje }] = await Promise.all([
           admin.from('vendas').select('total').eq('empresa_id', empresaId).gte('data_hora', `${hojeYmd}T00:00:00`),
           admin.from('fluxo_caixa').select('tipo,valor').eq('empresa_id', empresaId).gte('data_hora', `${hojeYmd}T00:00:00`)
@@ -818,7 +818,7 @@ Deno.serve(async (req) => {
       await salvarEstado(null);
       await responder(
         `✅ *Atendimento finalizado!* Quando precisar fazer um novo pedido, basta mandar um *OI*.\n\n` +
-          `⭐ De *1 a 5*, qual nota você dá para nosso atendimento?`
+          `⭐ De *1 a 5*, qual nota você dá para nosso atendimento? (Ex.: *5 Gostei muito do serviço*)`
       );
       return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
@@ -863,9 +863,11 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 
-    // Avaliação rápida pós-entrega (1 a 5 sem sessão ativa) -> registra por cliente
-    if (!state && /^[1-5]$/.test(texto)) {
-      const notaNum = Number(texto);
+    // Avaliação rápida pós-entrega (1 a 5 com comentário opcional, sem sessão ativa) -> registra por cliente
+    const matchAv = !state ? texto.match(/^([1-5])(?:\s*[-–:]?\s*(.+))?$/s) : null;
+    if (matchAv) {
+      const notaNum = Number(matchAv[1]);
+      const comentarioAv = (matchAv[2] || '').trim();
       const cliAv = await buscarClienteCadastrado();
       const chaveAv = `AVALIACOES_ATENDIMENTO_${empresaId.toUpperCase()}`;
       const rawAv = cfgMap.get(chaveAv);
@@ -882,6 +884,7 @@ Deno.serve(async (req) => {
         cliente_nome: cliAv?.nome || entrada.nome || 'Cliente',
         telefone: cliAv?.telefone || entrada.telefone || '',
         nota: notaNum,
+        comentario: comentarioAv || undefined,
         canal: canal.toUpperCase(),
         data_hora: new Date().toISOString()
       });
@@ -889,7 +892,11 @@ Deno.serve(async (req) => {
         { chave: chaveAv, valor: JSON.stringify(listaAv.slice(-500)), updated_at: new Date().toISOString() },
         { onConflict: 'chave' }
       );
-      await responder(`⭐ Muito obrigado pela sua nota *${texto}/5*! Sua opinião ajuda a melhorar ainda mais nosso atendimento.`);
+      await responder(
+        `⭐ Muito obrigado pela sua nota *${notaNum}/5*` +
+          (comentarioAv ? ` e pelo seu comentário ("_${comentarioAv}_")` : '') +
+          `! Sua opinião ajuda a melhorar ainda mais nosso atendimento.`
+      );
       return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
     }
 

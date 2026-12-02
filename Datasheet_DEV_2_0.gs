@@ -90,7 +90,34 @@
       }
 
       // 🔐 VERIFICAÇÃO DE AUTENTICAÇÃO E PERMISSÕES
-      const usuarioAtual = obterUsuarioAtual();
+      let usuarioAtual = obterUsuarioAtual();
+
+      // 🔓 Se aberto pelo Painel Web/App (token temporário de 10 min), libera automaticamente sem exigir login
+      if (!usuarioAtual) {
+        try {
+          const unlockUntil = Number(
+            PropertiesService.getScriptProperties().getProperty('PAINEL_UNLOCK_UNTIL') || 0
+          );
+          if (unlockUntil > Date.now()) {
+            const shU = ss.getSheetByName('USUARIOS');
+            let donoId = 'U-PAINEL';
+            if (shU && shU.getLastRow() > 1) {
+              const rowsU = shU.getDataRange().getValues();
+              for (let r = 1; r < rowsU.length; r++) {
+                const p = String(rowsU[r][4] || '').toUpperCase();
+                const at = String(rowsU[r][5] || '').toUpperCase();
+                if (at === 'SIM' && (p === 'DONO' || p === 'ADMIN' || p === 'GERENTE')) {
+                  donoId = String(rowsU[r][0] || donoId);
+                  break;
+                }
+              }
+            }
+            if (typeof criarSessao === 'function') criarSessao(donoId);
+            if (typeof abrirSistemaPosLogin === 'function') abrirSistemaPosLogin('');
+            usuarioAtual = obterUsuarioAtual() || { id: donoId, perfil: 'DONO', nome: 'Painel' };
+          }
+        } catch (ePainel) {}
+      }
 
       // 🔹 Se não autenticado, mostrar apenas menu limpo de login e bloquear abas
       if (!usuarioAtual) {

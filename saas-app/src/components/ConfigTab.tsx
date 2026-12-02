@@ -24,6 +24,7 @@ import {
 import { PagamentoAssinaturaCard } from './PagamentoAssinaturaCard';
 import { detectarChatIdTelegram, obterInfoBotTelegram, testarTelegramEmpresa } from '../services/telegramService';
 import {
+  acordarEvolutionServer,
   criarOuConectarInstanciaEvolution,
   enviarTesteWhatsAppEvolution,
   registrarWebhookTelegramBotPedidos
@@ -93,6 +94,7 @@ export function ConfigTab({
   const [telegramToken, setTelegramToken] = useState(emp.telegram_bot_token || '');
   const [telegramChatId, setTelegramChatId] = useState(emp.telegram_chat_id || '');
   const telegramDirtyRef = useRef(false);
+  const empresaDirtyRef = useRef(false);
   const lastEmpIdRef = useRef(emp.id);
 
   // Parâmetros operacionais / legado (configsExtras)
@@ -117,27 +119,30 @@ export function ConfigTab({
     lastEmpIdRef.current = emp.id;
     if (trocouUnidade) {
       telegramDirtyRef.current = false;
+      empresaDirtyRef.current = false;
     }
-    setNome(emp.nome || '');
-    setDonoNome(emp.dono_nome || '');
-    setCnpj(emp.cnpj || '');
-    setTelefone(emp.telefone || '');
-    setEndereco(emp.endereco || localStorage.getItem(`gn360_empresa_endereco_${emp.id}`) || '');
-    setCidade(emp.cidade || '');
-    setChavePix(emp.chave_pix || '');
+    if (trocouUnidade || !empresaDirtyRef.current) {
+      setNome(emp.nome || '');
+      setDonoNome(emp.dono_nome || '');
+      setCnpj(emp.cnpj || '');
+      setTelefone(emp.telefone || '');
+      setEndereco(emp.endereco || localStorage.getItem(`gn360_empresa_endereco_${emp.id}`) || '');
+      setCidade(emp.cidade || '');
+      setChavePix(emp.chave_pix || '');
+      setDriveUrl(extras?.driveUrl || '');
+      setSpreadsheetUrl(extras?.spreadsheetUrl || '');
+      setWebappUrl(extras?.webappUrl || '');
+      setPermitirEstoqueNegativo(Boolean(extras?.permitirEstoqueNegativo));
+      setAutoRefresh(Boolean(extras?.autoRefresh));
+      setIntervaloRefreshMin(String(extras?.intervaloRefreshMin || 5));
+      setBackupAuto(Boolean(extras?.backupAuto));
+      setTaxaDeliveryPadrao(String(extras?.taxaDeliveryPadrao ?? 0));
+      setLogoUrl(extras?.logoUrl || '');
+    }
     if (trocouUnidade || !telegramDirtyRef.current) {
       setTelegramToken(emp.telegram_bot_token || '');
       setTelegramChatId(emp.telegram_chat_id || '');
     }
-    setDriveUrl(extras?.driveUrl || '');
-    setSpreadsheetUrl(extras?.spreadsheetUrl || '');
-    setWebappUrl(extras?.webappUrl || '');
-    setPermitirEstoqueNegativo(Boolean(extras?.permitirEstoqueNegativo));
-    setAutoRefresh(Boolean(extras?.autoRefresh));
-    setIntervaloRefreshMin(String(extras?.intervaloRefreshMin || 5));
-    setBackupAuto(Boolean(extras?.backupAuto));
-    setTaxaDeliveryPadrao(String(extras?.taxaDeliveryPadrao ?? 0));
-    setLogoUrl(extras?.logoUrl || '');
   }, [emp, extras]);
 
   // Supabase
@@ -161,8 +166,13 @@ export function ConfigTab({
   useEffect(() => {
     void obterConfigMasterSaasPublica(sessao).then((cfg) => {
       setConfigMasterPublica(cfg);
+      const urlFinal = evoUrl || cfg.evolution_api_url || '';
+      const keyFinal = evoApiKey || cfg.evolution_api_key || '';
       if (!evoUrl && cfg.evolution_api_url) setEvoUrl(cfg.evolution_api_url);
       if (!evoApiKey && cfg.evolution_api_key) setEvoApiKey(cfg.evolution_api_key);
+      if (urlFinal.trim()) {
+        void acordarEvolutionServer(urlFinal, keyFinal);
+      }
     });
   }, [sessao]);
 
@@ -334,7 +344,10 @@ export function ConfigTab({
         }
       );
       onNotify(res.msg, res.ok ? 'success' : 'error');
-      if (res.ok) telegramDirtyRef.current = false;
+      if (res.ok) {
+        telegramDirtyRef.current = false;
+        empresaDirtyRef.current = false;
+      }
       await onAtualizarDados();
     } finally {
       setBusy(false);
@@ -432,27 +445,36 @@ export function ConfigTab({
 
   return (
     <div className="grid-2">
-      {/* 1. DADOS DA EMPRESA & ASSINATURA */}
+      {/* 1. ASSINATURA & PLANO */}
       <div className="panel-card">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-          <h3 style={{ fontSize: 16 }}>Dados da Empresa & Assinatura</h3>
+          <h3 style={{ fontSize: 16 }}>💳 Assinatura &amp; Plano</h3>
           <span className="badge badge-ok">
             Plano {emp.plano} • {emp.status_assinatura}
           </span>
         </div>
 
-        <div style={{ marginBottom: 14 }}>
-          <PagamentoAssinaturaCard
-            sessao={sessao}
-            planoAtual={emp.plano || 'PRO'}
-            movimentacaoMes={snapshot.kpis?.faturamentoMes || 0}
-            configMaster={configMasterPublica}
-            onNotify={onNotify}
-            onAtualizado={onAtualizarDados}
-          />
-        </div>
+        <PagamentoAssinaturaCard
+          sessao={sessao}
+          planoAtual={emp.plano || 'PRO'}
+          movimentacaoMes={snapshot.kpis?.faturamentoMes || 0}
+          configMaster={configMasterPublica}
+          onNotify={onNotify}
+          onAtualizado={onAtualizarDados}
+        />
+      </div>
 
-        <form onSubmit={handleSalvarEmpresa} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {/* FORMULÁRIO UNIFICADO EM CONTAINERS SEPARADOS POR FUNÇÃO */}
+      <form
+        onSubmit={handleSalvarEmpresa}
+        onChangeCapture={() => {
+          empresaDirtyRef.current = true;
+        }}
+        style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
+      >
+        {/* 2. DADOS DA EMPRESA & LOGOMARCA */}
+        <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <h3 style={{ fontSize: 16, marginBottom: 4 }}>🏢 Dados da Empresa &amp; Endereço</h3>
           <div>
             <label className="field-label">Nome Fantasia</label>
             <input className="field-input" value={nome} onChange={(e) => setNome(e.target.value)} required />
@@ -504,33 +526,6 @@ export function ConfigTab({
               />
             </div>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <div>
-              <label className="field-label">Chave PIX</label>
-              <input className="field-input" value={chavePix} onChange={(e) => setChavePix(e.target.value)} />
-              {chavePix.trim() && (
-                <div style={{ fontSize: 11.5, color: '#34d399', marginTop: 4, fontWeight: 600 }}>
-                  Chave BCB padronizada: <span style={{ fontFamily: 'monospace' }}>{normalizarChavePixBCB(chavePix)}</span>
-                </div>
-              )}
-            </div>
-            <div>
-              <label className="field-label">Taxa Delivery Padrão (R$)</label>
-              <input
-                type="number"
-                step="0.50"
-                min="0"
-                className="field-input"
-                placeholder="Ex: 5.00"
-                value={taxaDeliveryPadrao}
-                onChange={(e) => setTaxaDeliveryPadrao(e.target.value)}
-              />
-              <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
-                Replicada no Delivery e informada pelo Robô.
-              </div>
-            </div>
-          </div>
-
           <div
             style={{
               padding: '10px 12px',
@@ -584,8 +579,9 @@ export function ConfigTab({
                             const ctx = canvas.getContext('2d');
                             if (ctx) {
                               ctx.drawImage(img, 0, 0, w, h);
+                              empresaDirtyRef.current = true;
                               setLogoUrl(canvas.toDataURL('image/jpeg', 0.85));
-                              onNotify('Logomarca carregada! Clique em "Salvar Dados da Unidade" para gravar.', 'info');
+                              onNotify('Logomarca carregada! Clique em "Salvar Configurações" para gravar.', 'info');
                             }
                           };
                           img.src = String(reader.result || '');
@@ -595,7 +591,14 @@ export function ConfigTab({
                     />
                   </label>
                   {logoUrl && (
-                    <button type="button" className="btn btn-xs" onClick={() => setLogoUrl('')}>
+                    <button
+                      type="button"
+                      className="btn btn-xs"
+                      onClick={() => {
+                        empresaDirtyRef.current = true;
+                        setLogoUrl('');
+                      }}
+                    >
                       Remover Logo
                     </button>
                   )}
@@ -603,6 +606,52 @@ export function ConfigTab({
               </div>
             </div>
           </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button type="submit" className="btn btn-sm btn-primary" disabled={busy}>
+              <Save size={14} /> Salvar Dados da Empresa
+            </button>
+          </div>
+        </div>
+
+        {/* 3. PIX & TAXA DELIVERY */}
+        <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <h3 style={{ fontSize: 16, marginBottom: 4 }}>💠 PIX &amp; Taxa Delivery</h3>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div>
+              <label className="field-label">Chave PIX</label>
+              <input className="field-input" value={chavePix} onChange={(e) => setChavePix(e.target.value)} />
+              {chavePix.trim() && (
+                <div style={{ fontSize: 11.5, color: '#34d399', marginTop: 4, fontWeight: 600 }}>
+                  Chave BCB padronizada: <span style={{ fontFamily: 'monospace' }}>{normalizarChavePixBCB(chavePix)}</span>
+                </div>
+              )}
+            </div>
+            <div>
+              <label className="field-label">Taxa Delivery Padrão (R$)</label>
+              <input
+                type="number"
+                step="0.50"
+                min="0"
+                className="field-input"
+                placeholder="Ex: 5.00"
+                value={taxaDeliveryPadrao}
+                onChange={(e) => setTaxaDeliveryPadrao(e.target.value)}
+              />
+              <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
+                Replicada no Delivery e informada pelo Robô.
+              </div>
+            </div>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button type="submit" className="btn btn-sm btn-primary" disabled={busy}>
+              <Save size={14} /> Salvar PIX &amp; Taxa
+            </button>
+          </div>
+        </div>
+
+        {/* 4. TELEGRAM BOT */}
+        <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <h3 style={{ fontSize: 16, marginBottom: 4 }}>✈️ Telegram Bot (Atendimento &amp; Notificações)</h3>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             <div>
               <label className="field-label">Telegram Bot Token (Integrado)</label>
@@ -684,331 +733,320 @@ export function ConfigTab({
               </div>
             )}
           </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button type="submit" className="btn btn-sm btn-primary" disabled={busy}>
+              <Save size={14} /> Salvar Telegram
+            </button>
+          </div>
+        </div>
 
-          <div
-            style={{
-              borderTop: '1px solid var(--border-subtle)',
-              paddingTop: 10,
-              marginTop: 2,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 10
-            }}
-          >
-            <div
-              style={{
-                padding: '10px 12px',
-                borderRadius: 10,
-                background: 'rgba(16, 185, 129, 0.08)',
-                border: '1px solid rgba(16, 185, 129, 0.28)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 8
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                <span style={{ fontSize: 12, fontWeight: 700, color: '#a7f3d0' }}>
-                  Google Drive &amp; Planilha Espelho em 1 Clique
-                </span>
-                <button type="button" className="btn btn-xs btn-success" disabled={busy} onClick={() => void handleConectarGoogleDriveDireto()}>
-                  <FolderPlus size={13} /> Conectar Google e Criar Pasta/Planilha
-                </button>
-              </div>
-              {!import.meta.env.VITE_GOOGLE_CLIENT_ID && (
-                <input
-                  className="field-input"
-                  style={{ fontSize: 12 }}
-                  placeholder="Google OAuth Client ID (se não configurado no .env)"
-                  value={googleClientId}
-                  onChange={(e) => setGoogleClientId(e.target.value)}
-                />
-              )}
-            </div>
-
-            <div
-              style={{
-                padding: '10px 12px',
-                borderRadius: 10,
-                background: 'rgba(16, 185, 129, 0.08)',
-                border: '1px solid rgba(16, 185, 129, 0.28)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 8
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                <span style={{ fontSize: 12, fontWeight: 700, color: '#6ee7b7', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <MessageCircle size={14} /> WhatsApp Delivery Automático (Evolution API)
-                  {evoConectado && <span style={{ color: '#34d399' }}>• Conectado</span>}
-                </span>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  <button type="button" className="btn btn-xs btn-primary" disabled={busy} onClick={() => void handleConectarWhatsAppEvolution()}>
-                    <QrCode size={12} /> Gerar QR Code WhatsApp
-                  </button>
-                  <button type="button" className="btn btn-xs btn-success" disabled={busy} onClick={() => void handleTestarWhatsAppEvolution()}>
-                    <Send size={12} /> Testar WhatsApp
-                  </button>
-                </div>
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr', gap: 8 }}>
-                <input
-                  className="field-input"
-                  style={{ fontSize: 12 }}
-                  placeholder="URL Evolution API (https://...)"
-                  value={evoUrl}
-                  onChange={(e) => setEvoUrl(e.target.value)}
-                />
-                <input
-                  className="field-input"
-                  style={{ fontSize: 12 }}
-                  placeholder="Instância (ex.: mk-loja)"
-                  value={evoInstance}
-                  onChange={(e) => setEvoInstance(e.target.value)}
-                />
-                <input
-                  type="password"
-                  className="field-input"
-                  style={{ fontSize: 12 }}
-                  placeholder="API Key Evolution"
-                  value={evoApiKey}
-                  onChange={(e) => setEvoApiKey(e.target.value)}
-                />
-              </div>
-              {evoQrBase64 && (
-                <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', paddingTop: 4 }}>
-                  <img
-                    src={evoQrBase64.startsWith('data:') ? evoQrBase64 : `data:image/png;base64,${evoQrBase64}`}
-                    alt="QR Code WhatsApp"
-                    style={{ width: 140, height: 140, borderRadius: 8, background: '#fff', padding: 4 }}
-                  />
-                  <div style={{ fontSize: 12, color: '#cbd5e1', maxWidth: 260 }}>
-                    Abra o <strong>WhatsApp</strong> no celular → <strong>Dispositivos Conectados</strong> → aponte para o QR Code para ativar o robô de pedidos!
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div
-              style={{
-                padding: '10px 12px',
-                borderRadius: 10,
-                background: 'rgba(139, 92, 246, 0.08)',
-                border: '1px solid rgba(139, 92, 246, 0.28)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: 10
-              }}
-            >
-              <span style={{ fontSize: 12, fontWeight: 700, color: '#ddd6fe', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <Printer size={14} /> Impressora Térmica (Delivery &amp; Relatórios)
-                {getStatusImpressoraBluetooth().conectada && (
-                  <span style={{ color: '#34d399' }}>• {getStatusImpressoraBluetooth().nome}</span>
-                )}
-              </span>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn btn-xs btn-primary"
-                  onClick={async () => {
-                    const r = await conectarImpressoraBluetooth();
-                    onNotify(r.msg, r.ok ? 'success' : 'warning');
-                  }}
-                >
-                  Conectar Bluetooth
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-xs"
-                  onClick={async () => {
-                    const r = await conectarImpressoraSerialCom();
-                    onNotify(r.msg, r.ok ? 'success' : 'warning');
-                  }}
-                >
-                  Porta COM (Serial)
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-xs btn-success"
-                  onClick={async () => {
-                    const r = await testarImpressaoTermica({ ...emp, endereco }, larguraTermica);
-                    onNotify(r.msg, r.ok ? 'success' : 'warning');
-                  }}
-                >
-                  Testar Impressão
-                </button>
-                {getStatusImpressoraBluetooth().conectada && (
-                  <button
-                    type="button"
-                    className="btn btn-xs btn-danger"
-                    onClick={async () => {
-                      await desconectarImpressoraTermica();
-                      onNotify('Impressora térmica desconectada.', 'info');
-                    }}
-                  >
-                    Desconectar
-                  </button>
-                )}
-                <select
-                  className="field-select"
-                  style={{ padding: '4px 8px', fontSize: 12 }}
-                  value={larguraTermica}
-                  onChange={(e) => {
-                    const v = e.target.value as LarguraBobinaTermica;
-                    setLarguraTermica(v);
-                    setLarguraTermicaEmpresa(emp.id, v);
-                    onNotify(`Bobina térmica definida para ${v}.`, 'info');
-                  }}
-                >
-                  <option value="80mm">Bobina 80mm</option>
-                  <option value="58mm">Bobina 58mm</option>
-                </select>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={autoPrintDelivery}
-                    onChange={(e) => {
-                      const v = e.target.checked;
-                      setAutoPrintDelivery(v);
-                      setAutoPrintDeliveryEmpresa(emp.id, v);
-                    }}
-                  />
-                  <span>Auto-imprimir novos pedidos</span>
-                </label>
-              </div>
-            </div>
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <label className="field-label">URL da Pasta Google Drive (DRIVE_URL)</label>
-                {driveUrl.trim() && (
-                  <a
-                    href={driveUrl.trim()}
-                    target="_blank"
-                    rel="noreferrer"
-                    style={{
-                      fontSize: 11.5,
-                      color: '#38bdf8',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 4,
-                      textDecoration: 'none',
-                      fontWeight: 600
-                    }}
-                  >
-                    <ExternalLink size={12} /> Abrir Drive
-                  </a>
-                )}
-              </div>
-              <input
-                className="field-input"
-                placeholder="https://drive.google.com/drive/folders/..."
-                value={driveUrl}
-                onChange={(e) => setDriveUrl(e.target.value)}
-              />
-            </div>
-
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <label className="field-label">URL da Planilha Oficial (SPREADSHEET_URL)</label>
-                {spreadsheetUrl.trim() && (
-                  <a
-                    href={spreadsheetUrl.trim()}
-                    target="_blank"
-                    rel="noreferrer"
-                    style={{
-                      fontSize: 11.5,
-                      color: '#34d399',
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 4,
-                      textDecoration: 'none',
-                      fontWeight: 600
-                    }}
-                  >
-                    <ExternalLink size={12} /> Abrir Planilha
-                  </a>
-                )}
-              </div>
-              <input
-                className="field-input"
-                placeholder="https://docs.google.com/spreadsheets/d/..."
-                value={spreadsheetUrl}
-                onChange={(e) => setSpreadsheetUrl(e.target.value)}
-              />
-            </div>
-
-            <div>
-              <label className="field-label">URL do Bridge Apps Script / Telegram (WEBAPP_URL)</label>
-              <input
-                className="field-input"
-                placeholder="https://script.google.com/macros/s/.../exec"
-                value={webappUrl}
-                onChange={(e) => setWebappUrl(e.target.value)}
-              />
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 12.5, color: '#cbd5e1' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={permitirEstoqueNegativo}
-                  onChange={(e) => setPermitirEstoqueNegativo(e.target.checked)}
-                />
-                <span>Permitir Venda com Estoque Negativo</span>
-              </label>
-
-              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14 }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={autoRefresh}
-                    onChange={(e) => setAutoRefresh(e.target.checked)}
-                  />
-                  <span>Auto-Refresh do Painel</span>
-                </label>
-
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Intervalo (min):</span>
-                  <input
-                    type="number"
-                    min={1}
-                    max={120}
-                    className="field-input"
-                    style={{ width: 72, padding: '4px 8px', fontSize: 12 }}
-                    value={intervaloRefreshMin}
-                    onChange={(e) => setIntervaloRefreshMin(e.target.value)}
-                    disabled={!autoRefresh}
-                  />
-                </div>
-              </div>
-
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={backupAuto}
-                  onChange={(e) => setBackupAuto(e.target.checked)}
-                />
-                <span>Backup Automático</span>
-              </label>
+        {/* 5. WHATSAPP (EVOLUTION API) */}
+        <div
+          className="panel-card"
+          style={{
+            borderColor: 'rgba(16, 185, 129, 0.28)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <h3 style={{ fontSize: 16, color: '#6ee7b7', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <MessageCircle size={16} /> WhatsApp Delivery Automático (Evolution API)
+              {evoConectado && <span style={{ color: '#34d399', fontSize: 12 }}>• Conectado</span>}
+            </h3>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <button type="button" className="btn btn-xs btn-primary" disabled={busy} onClick={() => void handleConectarWhatsAppEvolution()}>
+                <QrCode size={12} /> Gerar QR Code WhatsApp
+              </button>
+              <button type="button" className="btn btn-xs btn-success" disabled={busy} onClick={() => void handleTestarWhatsAppEvolution()}>
+                <Send size={12} /> Testar WhatsApp
+              </button>
             </div>
           </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr 1fr', gap: 8 }}>
+            <input
+              className="field-input"
+              style={{ fontSize: 12 }}
+              placeholder="URL Evolution API (https://...)"
+              value={evoUrl}
+              onChange={(e) => setEvoUrl(e.target.value)}
+            />
+            <input
+              className="field-input"
+              style={{ fontSize: 12 }}
+              placeholder="Instância (ex.: mk-loja)"
+              value={evoInstance}
+              onChange={(e) => setEvoInstance(e.target.value)}
+            />
+            <input
+              type="password"
+              className="field-input"
+              style={{ fontSize: 12 }}
+              placeholder="API Key Evolution"
+              value={evoApiKey}
+              onChange={(e) => setEvoApiKey(e.target.value)}
+            />
+          </div>
+          {evoQrBase64 && (
+            <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', paddingTop: 4 }}>
+              <img
+                src={evoQrBase64.startsWith('data:') ? evoQrBase64 : `data:image/png;base64,${evoQrBase64}`}
+                alt="QR Code WhatsApp"
+                style={{ width: 140, height: 140, borderRadius: 8, background: '#fff', padding: 4 }}
+              />
+              <div style={{ fontSize: 12, color: '#cbd5e1', maxWidth: 260 }}>
+                Abra o <strong>WhatsApp</strong> no celular → <strong>Dispositivos Conectados</strong> → aponte para o QR Code para ativar o robô de pedidos!
+              </div>
+            </div>
+          )}
+        </div>
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            <button type="submit" className="btn btn-primary" style={{ flex: 1 }} disabled={busy}>
-              <Save size={15} /> Salvar Dados da Unidade
+        {/* 6. IMPRESSORA TÉRMICA */}
+        <div
+          className="panel-card"
+          style={{
+            borderColor: 'rgba(139, 92, 246, 0.28)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 10
+          }}
+        >
+          <h3 style={{ fontSize: 16, color: '#ddd6fe', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Printer size={16} /> Impressora Térmica (Delivery &amp; Relatórios)
+            {getStatusImpressoraBluetooth().conectada && (
+              <span style={{ color: '#34d399', fontSize: 12 }}>• {getStatusImpressoraBluetooth().nome}</span>
+            )}
+          </h3>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-xs btn-primary"
+              onClick={async () => {
+                const r = await conectarImpressoraBluetooth();
+                onNotify(r.msg, r.ok ? 'success' : 'warning');
+              }}
+            >
+              Conectar Bluetooth
             </button>
             <button
               type="button"
-              className="btn btn-success"
+              className="btn btn-xs"
+              onClick={async () => {
+                const r = await conectarImpressoraSerialCom();
+                onNotify(r.msg, r.ok ? 'success' : 'warning');
+              }}
+            >
+              Porta COM (Serial)
+            </button>
+            <button
+              type="button"
+              className="btn btn-xs btn-success"
+              onClick={async () => {
+                const r = await testarImpressaoTermica({ ...emp, endereco }, larguraTermica);
+                onNotify(r.msg, r.ok ? 'success' : 'warning');
+              }}
+            >
+              Testar Impressão
+            </button>
+            {getStatusImpressoraBluetooth().conectada && (
+              <button
+                type="button"
+                className="btn btn-xs btn-danger"
+                onClick={async () => {
+                  await desconectarImpressoraTermica();
+                  onNotify('Impressora térmica desconectada.', 'info');
+                }}
+              >
+                Desconectar
+              </button>
+            )}
+            <select
+              className="field-select"
+              style={{ padding: '4px 8px', fontSize: 12 }}
+              value={larguraTermica}
+              onChange={(e) => {
+                const v = e.target.value as LarguraBobinaTermica;
+                setLarguraTermica(v);
+                setLarguraTermicaEmpresa(emp.id, v);
+                onNotify(`Bobina térmica definida para ${v}.`, 'info');
+              }}
+            >
+              <option value="80mm">Bobina 80mm</option>
+              <option value="58mm">Bobina 58mm</option>
+            </select>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={autoPrintDelivery}
+                onChange={(e) => {
+                  const v = e.target.checked;
+                  setAutoPrintDelivery(v);
+                  setAutoPrintDeliveryEmpresa(emp.id, v);
+                }}
+              />
+              <span>Auto-imprimir novos pedidos</span>
+            </label>
+          </div>
+        </div>
+
+        {/* 7. GOOGLE DRIVE & PLANILHA ESPELHO */}
+        <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+            <h3 style={{ fontSize: 16, color: '#a7f3d0' }}>📊 Google Drive &amp; Planilha Espelho</h3>
+            <button type="button" className="btn btn-xs btn-success" disabled={busy} onClick={() => void handleConectarGoogleDriveDireto()}>
+              <FolderPlus size={13} /> Conectar Google e Criar Pasta/Planilha
+            </button>
+          </div>
+          {!import.meta.env.VITE_GOOGLE_CLIENT_ID && (
+            <input
+              className="field-input"
+              style={{ fontSize: 12 }}
+              placeholder="Google OAuth Client ID (se não configurado no .env)"
+              value={googleClientId}
+              onChange={(e) => setGoogleClientId(e.target.value)}
+            />
+          )}
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <label className="field-label">URL da Pasta Google Drive (DRIVE_URL)</label>
+              {driveUrl.trim() && (
+                <a
+                  href={driveUrl.trim()}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ fontSize: 11.5, color: '#38bdf8', display: 'inline-flex', alignItems: 'center', gap: 4, textDecoration: 'none', fontWeight: 600 }}
+                >
+                  <ExternalLink size={12} /> Abrir Drive
+                </a>
+              )}
+            </div>
+            <input
+              className="field-input"
+              placeholder="https://drive.google.com/drive/folders/..."
+              value={driveUrl}
+              onChange={(e) => setDriveUrl(e.target.value)}
+            />
+          </div>
+
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <label className="field-label">URL da Planilha Oficial (SPREADSHEET_URL)</label>
+              {spreadsheetUrl.trim() && (
+                <a
+                  href={spreadsheetUrl.trim()}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => {
+                    const wUrl = webappUrl.trim() || extras?.webappUrl || '';
+                    if (wUrl && wUrl.startsWith('http')) {
+                      void fetch(wUrl, {
+                        method: 'POST',
+                        mode: 'no-cors',
+                        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                        body: JSON.stringify({
+                          action: 'LIBERAR_ACESSO_PAINEL',
+                          empresa_id: emp.id
+                        })
+                      }).catch(() => null);
+                    }
+                  }}
+                  style={{ fontSize: 11.5, color: '#34d399', display: 'inline-flex', alignItems: 'center', gap: 4, textDecoration: 'none', fontWeight: 600 }}
+                >
+                  <ExternalLink size={12} /> Abrir Planilha
+                </a>
+              )}
+            </div>
+            <input
+              className="field-input"
+              placeholder="https://docs.google.com/spreadsheets/d/..."
+              value={spreadsheetUrl}
+              onChange={(e) => setSpreadsheetUrl(e.target.value)}
+            />
+          </div>
+
+          <div>
+            <label className="field-label">URL do Bridge Apps Script / Telegram (WEBAPP_URL)</label>
+            <input
+              className="field-input"
+              placeholder="https://script.google.com/macros/s/.../exec"
+              value={webappUrl}
+              onChange={(e) => setWebappUrl(e.target.value)}
+            />
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-sm btn-success"
               onClick={handleSincronizarBridgeAgora}
               disabled={busy}
             >
               <RefreshCw size={14} /> 🔄 Sincronizar Planilha ↔ Supabase Agora
             </button>
+            <button type="submit" className="btn btn-sm btn-primary" disabled={busy}>
+              <Save size={14} /> Salvar Links
+            </button>
           </div>
-        </form>
-      </div>
+        </div>
+
+        {/* 8. OPERAÇÃO, ESTOQUE & BACKUP */}
+        <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <h3 style={{ fontSize: 16 }}>⚙️ Operação, Estoque &amp; Backup</h3>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 12.5, color: '#cbd5e1' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={permitirEstoqueNegativo}
+                onChange={(e) => setPermitirEstoqueNegativo(e.target.checked)}
+              />
+              <span>Permitir Venda com Estoque Negativo</span>
+            </label>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 14 }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={autoRefresh}
+                  onChange={(e) => setAutoRefresh(e.target.checked)}
+                />
+                <span>Auto-Refresh do Painel</span>
+              </label>
+
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Intervalo (min):</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={120}
+                  className="field-input"
+                  style={{ width: 72, padding: '4px 8px', fontSize: 12 }}
+                  value={intervaloRefreshMin}
+                  onChange={(e) => setIntervaloRefreshMin(e.target.value)}
+                  disabled={!autoRefresh}
+                />
+              </div>
+            </div>
+
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={backupAuto}
+                onChange={(e) => setBackupAuto(e.target.checked)}
+              />
+              <span>Backup Automático</span>
+            </label>
+          </div>
+
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+            <button type="submit" className="btn btn-primary" style={{ flex: 1 }} disabled={busy}>
+              <Save size={15} /> Salvar Todas as Configurações
+            </button>
+          </div>
+        </div>
+      </form>
 
       {/* 2. BANCO DE DADOS SUPABASE (CAMINHO A - CÓDIGO PROTEGIDO - EXCLUSIVO ADMIN) */}
       {isAdmin && (

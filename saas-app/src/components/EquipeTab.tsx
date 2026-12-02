@@ -104,7 +104,7 @@ export function EquipeTab({ sessao, usuarios, onNotify, onAtualizar }: EquipeTab
       return;
     }
 
-    const baseUserMonitor = novoPerfil === 'MONITOR_PREPARO' ? 'monitor_preparo' : 'monitor_delivery';
+    const baseUserMonitor = novoPerfil === 'MONITOR_PREPARO' ? 'preparo' : 'delivery';
     let usernameMonitor = baseUserMonitor;
     if (isMonitorNovo) {
       let seq = 2;
@@ -167,7 +167,7 @@ export function EquipeTab({ sessao, usuarios, onNotify, onAtualizar }: EquipeTab
       return;
     }
 
-    const fallbackUser = editPerfil === 'MONITOR_PREPARO' ? 'monitor_preparo' : 'monitor_delivery';
+    const fallbackUser = editPerfil === 'MONITOR_PREPARO' ? 'preparo' : 'delivery';
     const fallbackNome = editPerfil === 'MONITOR_PREPARO' ? 'Monitor Preparo' : 'Monitor Delivery';
 
     setBusy(true);

@@ -74,6 +74,7 @@ import { ConfigTab } from './components/ConfigTab';
 import { AdminMasterTab } from './components/AdminMasterTab';
 import { PagamentoAssinaturaCard } from './components/PagamentoAssinaturaCard';
 import { BoasVindasOnboarding } from './components/BoasVindasOnboarding';
+import { acordarEvolutionServer } from './services/whatsappEvolutionService';
 
 type AbaAtiva =
   | 'pdv'
@@ -151,6 +152,22 @@ export function App() {
   const [saindo, setSaindo] = useState(false);
   const [toasts, setToasts] = useState<ToastMensagem[]>([]);
   const seenDeliveryIdsRef = useRef<Set<string> | null>(null);
+
+  // Keep-alive Evolution API: evita hibernação do servidor enquanto o painel está aberto
+  useEffect(() => {
+    if (!sessao) return;
+    const empId = sessao.unidadeAtivaId;
+    const ping = () => {
+      const evoUrl = (localStorage.getItem(`gn360_evo_url_${empId}`) || '').trim();
+      const evoKey = (localStorage.getItem(`gn360_evo_key_${empId}`) || '').trim();
+      if (evoUrl) {
+        void acordarEvolutionServer(evoUrl, evoKey);
+      }
+    };
+    ping();
+    const timer = window.setInterval(ping, 10 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [sessao]);
 
   // Auto-impressão global de novos pedidos Delivery (funciona em qualquer aba)
   useEffect(() => {
@@ -625,6 +642,23 @@ export function App() {
         isMasterAdminMode={isAdmin && !modoSuporteAdmin}
         somenteMonitor={isModoMonitorExclusivo}
         linkExternoPlanilhaOuDrive={isAdmin && !modoSuporteAdmin ? '' : linkExterno}
+        onAbrirPlanilha={() => {
+          const wUrl =
+            snapshot?.configsExtras?.webappUrl ||
+            localStorage.getItem(`gn360_webapp_url_${sessao.unidadeAtivaId}`) ||
+            '';
+          if (wUrl && wUrl.startsWith('http')) {
+            void fetch(wUrl, {
+              method: 'POST',
+              mode: 'no-cors',
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: JSON.stringify({
+                action: 'LIBERAR_ACESSO_PAINEL',
+                empresa_id: sessao.unidadeAtivaId
+              })
+            }).catch(() => null);
+          }
+        }}
         onTrocarUnidade={handleTrocarUnidade}
         onSincronizar={() => void handleSincronizarManual()}
         onIrParaFinanceiro={() => {

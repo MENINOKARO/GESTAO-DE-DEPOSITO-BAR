@@ -225,6 +225,72 @@ function autenticarUsuario(usuarioOuEmail, senha) {
       }
     }
 
+    // 🔹 FALLBACK SUPABASE: se não encontrou ou a senha local divergiu, consulta direto a tabela usuarios no Supabase
+    if (
+      (!usuarioEncontrado || !verificarSenha(senhaDigitada, usuarioEncontrado.senhaSalva)) &&
+      typeof supabaseRequest === 'function' &&
+      typeof obterEmpresaId === 'function'
+    ) {
+      try {
+        const empIdSupa = obterEmpresaId();
+        const resSupa = supabaseRequest(
+          'usuarios?empresa_id=eq.' +
+            encodeURIComponent(empIdSupa) +
+            '&or=(username.eq.' +
+            encodeURIComponent(loginNormalizado) +
+            ',email.eq.' +
+            encodeURIComponent(loginNormalizado) +
+            ')&limit=5',
+          'GET'
+        );
+        const listaSupa = resSupa && resSupa.ok && Array.isArray(resSupa.data) ? resSupa.data : [];
+        for (let j = 0; j < listaSupa.length; j++) {
+          const uSupa = listaSupa[j];
+          const uAtivo = uSupa.ativo !== false ? 'SIM' : 'NÃO';
+          if (uAtivo !== 'SIM') continue;
+          if (verificarSenha(senhaDigitada, uSupa.senha_hash || '')) {
+            const perfSupa = String(uSupa.perfil || 'VENDEDOR').toUpperCase();
+            const unameSupa = String(uSupa.username || loginNormalizado).trim().toLowerCase();
+            const emailSupa = String(uSupa.email || '').trim().toLowerCase();
+            const hashSupa = String(uSupa.senha_hash || gerarHashSenha(senhaDigitada));
+            if (usuarioEncontrado) {
+              shUsuarios.getRange(usuarioEncontrado.linha, 2).setValue(unameSupa);
+              shUsuarios.getRange(usuarioEncontrado.linha, 3).setValue(emailSupa);
+              shUsuarios.getRange(usuarioEncontrado.linha, 4).setValue(hashSupa);
+              shUsuarios.getRange(usuarioEncontrado.linha, 5).setValue(perfSupa);
+              shUsuarios.getRange(usuarioEncontrado.linha, 6).setValue('SIM');
+              usuarioEncontrado.senhaSalva = hashSupa;
+              usuarioEncontrado.perfil = perfSupa;
+              usuarioEncontrado.ativo = 'SIM';
+            } else {
+              shUsuarios.appendRow([
+                String(uSupa.id || ('U-' + Date.now())),
+                unameSupa,
+                emailSupa,
+                hashSupa,
+                perfSupa,
+                'SIM',
+                new Date(),
+                new Date()
+              ]);
+              usuarioEncontrado = {
+                id: String(uSupa.id || ('U-' + Date.now())),
+                nome: unameSupa,
+                email: emailSupa,
+                senhaSalva: hashSupa,
+                perfil: perfSupa,
+                ativo: 'SIM',
+                linha: shUsuarios.getLastRow()
+              };
+            }
+            break;
+          }
+        }
+      } catch (eSupaAuth) {
+        console.warn('Fallback Supabase auth falhou:', eSupaAuth);
+      }
+    }
+
     if (!usuarioEncontrado) {
       registrarAuditoria('ANONIMO', 'LOGIN_FALHA', `Usuário não encontrado: ${usuarioOuEmail}`);
       return { ok: false, msg: 'Usuário ou senha incorretos.' };
@@ -490,6 +556,72 @@ function vincularUsuarioTelegram(usuarioOuEmail, senha, chatId) {
             perfil: 'ADMIN'
           }
         };
+      }
+    }
+
+    // 🔹 FALLBACK SUPABASE: se não encontrou ou a senha local divergiu, consulta direto a tabela usuarios no Supabase
+    if (
+      (!usuarioEncontrado || !verificarSenha(senhaDigitada, usuarioEncontrado.senhaSalva)) &&
+      typeof supabaseRequest === 'function' &&
+      typeof obterEmpresaId === 'function'
+    ) {
+      try {
+        const empIdSupa = obterEmpresaId();
+        const resSupa = supabaseRequest(
+          'usuarios?empresa_id=eq.' +
+            encodeURIComponent(empIdSupa) +
+            '&or=(username.eq.' +
+            encodeURIComponent(loginNormalizado) +
+            ',email.eq.' +
+            encodeURIComponent(loginNormalizado) +
+            ')&limit=5',
+          'GET'
+        );
+        const listaSupa = resSupa && resSupa.ok && Array.isArray(resSupa.data) ? resSupa.data : [];
+        for (let j = 0; j < listaSupa.length; j++) {
+          const uSupa = listaSupa[j];
+          const uAtivo = uSupa.ativo !== false ? 'SIM' : 'NÃO';
+          if (uAtivo !== 'SIM') continue;
+          if (verificarSenha(senhaDigitada, uSupa.senha_hash || '')) {
+            const perfSupa = String(uSupa.perfil || 'VENDEDOR').toUpperCase();
+            const unameSupa = String(uSupa.username || loginNormalizado).trim().toLowerCase();
+            const emailSupa = String(uSupa.email || '').trim().toLowerCase();
+            const hashSupa = String(uSupa.senha_hash || gerarHashSenha(senhaDigitada));
+            if (usuarioEncontrado) {
+              shUsuarios.getRange(usuarioEncontrado.linha, 2).setValue(unameSupa);
+              shUsuarios.getRange(usuarioEncontrado.linha, 3).setValue(emailSupa);
+              shUsuarios.getRange(usuarioEncontrado.linha, 4).setValue(hashSupa);
+              shUsuarios.getRange(usuarioEncontrado.linha, 5).setValue(perfSupa);
+              shUsuarios.getRange(usuarioEncontrado.linha, 6).setValue('SIM');
+              usuarioEncontrado.senhaSalva = hashSupa;
+              usuarioEncontrado.perfil = perfSupa;
+              usuarioEncontrado.ativo = 'SIM';
+            } else {
+              shUsuarios.appendRow([
+                String(uSupa.id || ('U-' + Date.now())),
+                unameSupa,
+                emailSupa,
+                hashSupa,
+                perfSupa,
+                'SIM',
+                new Date(),
+                new Date()
+              ]);
+              usuarioEncontrado = {
+                id: String(uSupa.id || ('U-' + Date.now())),
+                nome: unameSupa,
+                email: emailSupa,
+                senhaSalva: hashSupa,
+                perfil: perfSupa,
+                ativo: 'SIM',
+                linha: shUsuarios.getLastRow()
+              };
+            }
+            break;
+          }
+        }
+      } catch (eSupaAuth) {
+        console.warn('Fallback Supabase auth falhou:', eSupaAuth);
       }
     }
 

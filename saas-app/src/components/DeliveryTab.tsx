@@ -38,7 +38,6 @@ import { beep, beepErro } from '../utils/soundFeedback';
 import { ClienteQuickModal } from './ClienteQuickModal';
 import { NumberStepper } from './NumberStepper';
 import {
-  enviarExtratoAutomaticoCliente,
   getAutoPrintDeliveryEmpresa,
   imprimirCupomTermicoDelivery,
   montarTextoExtratoCliente,
@@ -302,26 +301,7 @@ export function DeliveryTab({
         }
       }
       if (res.ok && novo === 'ENTREGUE') {
-        if (autoPrint) {
-          imprimirCupomTermicoDelivery(ped, sessao.empresa);
-        }
-        if (ped.telefone) {
-          void enviarExtratoAutomaticoCliente(sessao.empresa, {
-            titulo: 'Extrato de Pedido Delivery',
-            pedido: ped.pedido || ped.id,
-            cliente: ped.cliente,
-            telefoneCliente: ped.telefone,
-            itens: (ped.itens || []).map((it) => ({
-              produto_nome: it.produto_nome,
-              quantidade: it.quantidade,
-              subtotal: it.subtotal
-            })),
-            taxaExtra: Number(ped.taxa_entrega) || 0,
-            taxaLabel: 'Taxa de Entrega',
-            total: Number(ped.total) || 0,
-            formaPagamento: String(ped.forma_pagamento || 'PIX')
-          });
-        }
+        onNotify(`Pedido #${ped.pedido} entregue! Extrato e avaliação enviados ao cliente.`, 'success');
       }
       onNotify(res.msg, res.ok ? 'success' : 'error');
       setPedidoDespachar(null);

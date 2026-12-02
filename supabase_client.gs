@@ -3640,6 +3640,12 @@ function processarAcaoSyncWebApp(payload) {
       resultado = analisarNotaFiscalWebApp(payload);
     } else if (acao === 'UPLOAD_NF_DRIVE') {
       resultado = uploadNotaFiscalWebApp(payload);
+    } else if (acao === 'LIBERAR_ACESSO_PAINEL') {
+      PropertiesService.getScriptProperties().setProperty(
+        'PAINEL_UNLOCK_UNTIL',
+        String(Date.now() + 10 * 60 * 1000)
+      );
+      resultado = { ok: true, msg: 'Acesso via painel liberado por 10 minutos.' };
     } else {
       resultado = { ok: false, msg: `Ação desconhecida: ${acao}` };
     }

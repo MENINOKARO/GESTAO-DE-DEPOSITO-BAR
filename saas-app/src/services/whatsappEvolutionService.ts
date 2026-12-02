@@ -11,6 +11,38 @@ export function getWebhookBotPedidosUrl(empresaId: string, canal: 'evolution' | 
   return `${supa}/functions/v1/bot-pedidos?canal=${canal}&empresa_id=${encodeURIComponent(empresaId)}`;
 }
 
+async function fetchComTimeout(url: string, init: RequestInit, timeoutMs = 20000): Promise<Response> {
+  const controller = new AbortController();
+  const id = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(id);
+  }
+}
+
+export async function acordarEvolutionServer(baseUrl: string, apiKey?: string): Promise<boolean> {
+  const urlLimpa = String(baseUrl || '').trim().replace(/\/+$/, '');
+  if (!urlLimpa) return false;
+  const endpoint = apiKey
+    ? `${urlLimpa}/instance/fetchInstances`
+    : `${urlLimpa}/`;
+  const headers: Record<string, string> = apiKey ? { apikey: apiKey.trim() } : {};
+
+  for (let tentativa = 0; tentativa < 3; tentativa++) {
+    try {
+      const resp = await fetchComTimeout(endpoint, { method: 'GET', headers }, 22000);
+      if (resp.status < 500) return true;
+    } catch {
+      // servidor ainda acordando (cold start)
+    }
+    if (tentativa < 2) {
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
+  return false;
+}
+
 export async function criarOuConectarInstanciaEvolution(
   cfg: EvolutionEmpresaConfig,
   empresaId: string
@@ -25,37 +57,57 @@ export async function criarOuConectarInstanciaEvolution(
   const webhookUrl = getWebhookBotPedidosUrl(empresaId, 'evolution');
 
   try {
+    // 0. Acorda servidor caso esteja em cold start / dormindo
+    await acordarEvolutionServer(baseUrl, apiKey);
+
     // 1. Tenta criar instância (ignora se já existir)
-    await fetch(`${baseUrl}/instance/create`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: apiKey },
-      body: JSON.stringify({
-        instanceName: instance,
-        qrcode: true,
-        integration: 'WHATSAPP-BAILEYS'
-      })
-    }).catch(() => null);
+    await fetchComTimeout(
+      `${baseUrl}/instance/create`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: apiKey },
+        body: JSON.stringify({
+          instanceName: instance,
+          qrcode: true,
+          integration: 'WHATSAPP-BAILEYS'
+        })
+      },
+      20000
+    ).catch(() => null);
 
     // 2. Configura webhook apontando para bot-pedidos (formato Evolution API v2)
-    await fetch(`${baseUrl}/webhook/set/${encodeURIComponent(instance)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: apiKey },
-      body: JSON.stringify({
-        webhook: {
-          enabled: true,
-          url: webhookUrl,
-          byEvents: false,
-          base64: false,
-          events: ['MESSAGES_UPSERT']
-        }
-      })
-    }).catch(() => null);
+    await fetchComTimeout(
+      `${baseUrl}/webhook/set/${encodeURIComponent(instance)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: apiKey },
+        body: JSON.stringify({
+          webhook: {
+            enabled: true,
+            url: webhookUrl,
+            byEvents: false,
+            base64: false,
+            events: ['MESSAGES_UPSERT']
+          }
+        })
+      },
+      15000
+    ).catch(() => null);
 
-    // 3. Solicita QR Code ou status de conexão
-    const connResp = await fetch(`${baseUrl}/instance/connect/${encodeURIComponent(instance)}`, {
-      method: 'GET',
-      headers: { apikey: apiKey }
-    });
+    // 3. Solicita QR Code ou status de conexão (com 1 retry caso esteja inicializando)
+    let connResp = await fetchComTimeout(
+      `${baseUrl}/instance/connect/${encodeURIComponent(instance)}`,
+      { method: 'GET', headers: { apikey: apiKey } },
+      20000
+    );
+    if (!connResp.ok && connResp.status >= 500) {
+      await new Promise((r) => setTimeout(r, 2000));
+      connResp = await fetchComTimeout(
+        `${baseUrl}/instance/connect/${encodeURIComponent(instance)}`,
+        { method: 'GET', headers: { apikey: apiKey } },
+        20000
+      );
+    }
     const connJson = (await connResp.json().catch(() => ({}))) as {
       base64?: string;
       code?: string;
@@ -99,14 +151,34 @@ export async function enviarTesteWhatsAppEvolution(
   const numero = digits.startsWith('55') ? digits : `55${digits}`;
 
   try {
-    const resp = await fetch(`${baseUrl}/message/sendText/${encodeURIComponent(instance)}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: apiKey },
-      body: JSON.stringify({
-        number: numero,
-        text: `✅ Teste de integração WhatsApp — ${nomeEmpresa} (MK Gestão de Negócios 360°)`
-      })
+    await acordarEvolutionServer(baseUrl, apiKey);
+
+    const payloadTexto = JSON.stringify({
+      number: numero,
+      text: `✅ Teste de integração WhatsApp — ${nomeEmpresa} (MK Gestão de Negócios 360°)`
     });
+
+    let resp = await fetchComTimeout(
+      `${baseUrl}/message/sendText/${encodeURIComponent(instance)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: apiKey },
+        body: payloadTexto
+      },
+      20000
+    );
+    if (!resp.ok && resp.status >= 500) {
+      await new Promise((r) => setTimeout(r, 2000));
+      resp = await fetchComTimeout(
+        `${baseUrl}/message/sendText/${encodeURIComponent(instance)}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', apikey: apiKey },
+          body: payloadTexto
+        },
+        20000
+      );
+    }
     if (!resp.ok) {
       return { ok: false, msg: `Evolution API retornou HTTP ${resp.status}.` };
     }

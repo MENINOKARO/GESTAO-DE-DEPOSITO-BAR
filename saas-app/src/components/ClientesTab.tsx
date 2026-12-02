@@ -19,7 +19,7 @@ import {
   type AvaliacaoAtendimento
 } from '../services/dataRepository';
 import type { Cliente, PainelSnapshot, SessaoAtiva } from '../types/domain';
-import { formatarMoeda, formatarTelefoneBr, formatarTextoInicialMaiuscula } from '../utils/formatters';
+import { formatarDataHoraBr, formatarMoeda, formatarTelefoneBr, formatarTextoInicialMaiuscula } from '../utils/formatters';
 
 interface ClientesTabProps {
   sessao: SessaoAtiva;
@@ -43,6 +43,7 @@ export function ClientesTab({
   const [busy, setBusy] = useState(false);
   const ehDonoOuAdmin = sessao.usuario.perfil === 'DONO' || sessao.usuario.perfil === 'ADMIN';
   const [avaliacoes, setAvaliacoes] = useState<AvaliacaoAtendimento[]>([]);
+  const [modalAvaliacoesAberto, setModalAvaliacoesAberto] = useState(false);
 
   useEffect(() => {
     if (!ehDonoOuAdmin) return;
@@ -256,15 +257,21 @@ export function ClientesTab({
           </div>
         </div>
         {ehDonoOuAdmin && (
-          <div className="kpi-card kpi-left-warn">
+          <button
+            type="button"
+            className="kpi-card kpi-left-warn"
+            onClick={() => setModalAvaliacoesAberto(true)}
+            style={{ textAlign: 'left', cursor: 'pointer', color: 'var(--text-main)' }}
+            title="Clique para ver as notas e comentários dos clientes"
+          >
             <div className="kpi-label">⭐ Qualidade Atendimento (Dono)</div>
             <div className="kpi-value" style={{ color: '#fbbf24' }}>
               {resumoNotas.total > 0 ? `${resumoNotas.mediaGeral.toFixed(1)} / 5.0` : 'Sem notas'}
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-              {resumoNotas.total} avaliação(ões) registrada(s)
+              {resumoNotas.total} avaliação(ões) • Clique para ver detalhes
             </div>
-          </div>
+          </button>
         )}
         <div className="kpi-card kpi-left-warn">
           <div className="kpi-label">🧾 Clientes com Fiado</div>
@@ -575,6 +582,56 @@ export function ClientesTab({
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+      {modalAvaliacoesAberto && ehDonoOuAdmin && (
+        <div className="modal-overlay" onClick={() => setModalAvaliacoesAberto(false)}>
+          <div
+            className="panel-card"
+            style={{ maxWidth: 560, width: '100%', maxHeight: '80vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ fontSize: 16 }}>⭐ Avaliações de Atendimento ({avaliacoes.length})</h3>
+              <button type="button" className="btn btn-xs" onClick={() => setModalAvaliacoesAberto(false)}>
+                ✕
+              </button>
+            </div>
+            {avaliacoes.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: 20, color: 'var(--text-muted)' }}>
+                Nenhuma avaliação recebida ainda.
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {[...avaliacoes].reverse().map((av) => (
+                  <div
+                    key={av.id}
+                    style={{
+                      padding: 12,
+                      borderRadius: 10,
+                      border: '1px solid rgba(251, 191, 36, 0.3)',
+                      background: 'rgba(15, 23, 42, 0.5)'
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <strong>{av.cliente_nome || 'Cliente'}</strong>
+                      <span className="badge badge-warn">
+                        {'⭐'.repeat(Math.max(1, Math.min(5, Number(av.nota) || 5)))} ({av.nota}/5)
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
+                      {av.canal} • {formatarDataHoraBr(av.data_hora)}
+                    </div>
+                    {av.comentario && (
+                      <div style={{ marginTop: 6, fontSize: 13, color: '#e2e8f0', fontStyle: 'italic' }}>
+                        “{av.comentario}”
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -1252,10 +1252,10 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
       ...empresaBase,
       nome: empresaBase.nome || (ehMatriz ? cfgMap.NOME_DEPOSITO : '') || '',
       dono_nome: empresaBase.dono_nome || (ehMatriz ? cfgMap.DONO : '') || '',
-      cnpj: empresaBase.cnpj || (ehMatriz ? cfgMap.CNPJ : '') || '',
-      telefone: empresaBase.telefone || (ehMatriz ? cfgMap.TELEFONE : '') || '',
-      cidade: empresaBase.cidade || (ehMatriz ? cfgMap.CIDADE : '') || '',
-      chave_pix: empresaBase.chave_pix || (ehMatriz ? cfgMap.CHAVE_PIX : '') || '',
+      cnpj: empresaBase.cnpj ?? (ehMatriz ? cfgMap.CNPJ : '') ?? '',
+      telefone: empresaBase.telefone ?? (ehMatriz ? cfgMap.TELEFONE : '') ?? '',
+      cidade: empresaBase.cidade ?? (ehMatriz ? cfgMap.CIDADE : '') ?? '',
+      chave_pix: empresaBase.chave_pix ?? (ehMatriz ? cfgMap.CHAVE_PIX : '') ?? '',
       telegram_bot_token: empresaBase.telegram_bot_token || (ehMatriz ? cfgMap.TELEGRAM_BOT_TOKEN : '') || '',
       telegram_chat_id: empresaBase.telegram_chat_id || (ehMatriz ? cfgMap.TELEGRAM_DONO_CHAT_ID : '') || ''
     };
@@ -4509,15 +4509,41 @@ async function notificarStatusDeliveryCliente(
   if (novoStatus !== 'EM_ROTA' && novoStatus !== 'ENTREGUE') return;
   const empId = sessao.unidadeAtivaId;
   const nomeEmp = sessao.empresa.nome || 'Nossa Loja';
+  const extratoEntrega =
+    novoStatus === 'ENTREGUE'
+      ? `${nomeEmp}\n` +
+        `${sessao.empresa.telefone ? `Tel: ${sessao.empresa.telefone}\n` : ''}` +
+        `${sessao.empresa.cidade ? `End: ${sessao.empresa.cidade}\n` : ''}` +
+        `${sessao.empresa.cnpj ? `CNPJ: ${sessao.empresa.cnpj}\n` : ''}` +
+        `------------------------------------------\n` +
+        `PEDIDO DELIVERY #${pedido.pedido}\n` +
+        `${formatarDataHoraBr(pedido.data_hora)}\n` +
+        `------------------------------------------\n` +
+        `Cliente: ${pedido.cliente}\n` +
+        `${pedido.telefone ? `Tel: ${pedido.telefone}\n` : ''}` +
+        `${pedido.endereco ? `End: ${pedido.endereco}\n` : ''}` +
+        `------------------------------------------\n` +
+        `${(pedido.itens || []).map((it) => `${it.quantidade}x ${it.produto_nome} - ${formatarMoeda(it.subtotal)}`).join('\n') || 'Itens do pedido'}\n` +
+        `------------------------------------------\n` +
+        `Subtotal: ${formatarMoeda(Number(pedido.valor_produtos) || Number(pedido.total) - (Number(pedido.taxa_entrega) || 0))}\n` +
+        `Taxa Entrega: ${formatarMoeda(Number(pedido.taxa_entrega) || 0)}\n` +
+        `TOTAL: ${formatarMoeda(pedido.total)}\n` +
+        `Pagamento: ${pedido.forma_pagamento}\n` +
+        `------------------------------------------\n` +
+        `Sistema desenvolvido por MeninoKaro Tecnologia`
+      : '';
+
   const msg =
     novoStatus === 'EM_ROTA'
       ? `🛵 *Seu pedido #${pedido.pedido} saiu para entrega!*\n` +
         `${entregadorNome ? `👤 Entregador: *${entregadorNome}*\n` : ''}` +
         `📍 Endereço: ${pedido.endereco || 'informado no pedido'}\n\n` +
         `Em instantes chegará até você! — *${nomeEmp}*`
-      : `✅ *Pedido #${pedido.pedido} entregue!*\n` +
-        `Muito obrigado pela confiança e preferência! Estamos sempre à disposição.\n\n` +
-        `⭐ *De 1 a 5, como foi seu atendimento hoje?* (Responda com uma nota se desejar)`;
+      : `${extratoEntrega}\n\n` +
+        `✅ *Pedido #${pedido.pedido} entregue!*\n` +
+        `Muito obrigado pela confiança e preferência!\n\n` +
+        `⭐ *De 1 a 5, como foi seu atendimento hoje?*\n` +
+        `Responda com a nota e, se quiser, um comentário (ex.: *5 Gostei muito do serviço*).`;
 
   try {
     const client = getTenantSupabaseClient(sessao);
@@ -6783,6 +6809,7 @@ export interface AvaliacaoAtendimento {
   cliente_nome: string;
   telefone?: string;
   nota: number;
+  comentario?: string;
   canal: string;
   data_hora: string;
 }
