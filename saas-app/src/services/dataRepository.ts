@@ -504,15 +504,28 @@ export async function autenticarUsuario(
     const client = getSupabaseClient();
     if (client) {
       try {
-        let { data, error } = await client.rpc('rpc_autenticar_usuario', {
-          p_login: loginNorm,
-          p_senha_hash: senhaHash,
-          p_empresa_id: null
-        });
+        const chamarAuthRpc = async (loginCandidate: string) => {
+          const { data, error } = await client.rpc('autenticar_usuario', {
+            p_login: loginCandidate,
+            p_senha: senhaLimpa,
+            p_empresa_id: null
+          });
+          if (error && (error.code === 'PGRST202' || /autenticar_usuario/i.test(error.message))) {
+            return client.rpc('rpc_autenticar_usuario', {
+              p_login: loginCandidate,
+              p_senha_hash: senhaHash,
+              p_empresa_id: null
+            });
+          }
+          return { data, error };
+        };
+
+        let { data, error } = await chamarAuthRpc(loginNorm);
 
         let res = (!error && data ? data : null) as {
           ok: boolean;
           msg?: string;
+          erro?: string;
           token?: string;
           usuario?: Usuario;
           empresa?: Empresa;
@@ -521,41 +534,16 @@ export async function autenticarUsuario(
 
         // Se o colaborador digitou com acento (ex: "joão" ou "Menino Karo") e o username está normalizado ("joao" / "meninokaro")
         if ((!res || !res.ok) && loginSemAcento && loginSemAcento !== loginNorm) {
-          const retry = await client.rpc('rpc_autenticar_usuario', {
-            p_login: loginSemAcento,
-            p_senha_hash: senhaHash,
-            p_empresa_id: null
-          });
+          const retry = await chamarAuthRpc(loginSemAcento);
           if (!retry.error && retry.data) {
             res = retry.data as typeof res;
             error = retry.error;
           }
         }
 
-        // Fallback mestre do painel legado: senha mestre "admin123" sempre permite acesso (ou recuperação)
-        if ((!res || !res.ok) && senhaLimpa === 'admin123') {
-          for (const candidateLogin of Array.from(new Set([loginNorm, loginSemAcento])).filter(Boolean)) {
-            for (const pwdCandidate of ['123456', '1234', 'admin']) {
-              const hashCand = await sha256Hex(pwdCandidate);
-              const retryMaster = await client.rpc('rpc_autenticar_usuario', {
-                p_login: candidateLogin,
-                p_senha_hash: hashCand,
-                p_empresa_id: null
-              });
-              const rData = retryMaster.data as typeof res;
-              if (!retryMaster.error && rData && rData.ok) {
-                res = rData;
-                error = null;
-                break;
-              }
-            }
-            if (res && res.ok) break;
-          }
-        }
-
         if (!error && res) {
           if (!res.ok || !res.token || !res.usuario || !res.empresa) {
-            return { ok: false, msg: res.msg || 'Usuário ou senha incorretos.' };
+            return { ok: false, msg: res.msg || res.erro || 'Usuário ou senha incorretos.' };
           }
 
           const unidadesNorm: UnidadeResumo[] = (res.unidades || []).map((u) => ({
@@ -657,6 +645,12 @@ export async function concluirSetupBoasVindas(payload: {
       if (!res.ok || !res.token || !res.usuario || !res.empresa) {
         return { ok: false, msg: res.msg || 'Erro no cadastro inicial.' };
       }
+      await client
+        .rpc('definir_senha_usuario', {
+          p_usuario_id: res.usuario.id,
+          p_nova_senha: payload.senhaDono.trim()
+        })
+        .then(undefined, () => null);
       const sessao: SessaoAtiva = {
         token: res.token,
         usuario: res.usuario,
@@ -3347,6 +3341,12 @@ export async function criarUsuarioEquipe(
   if (client) {
     const { error } = await client.from('usuarios').insert(novoUser);
     if (error) return { ok: false, msg: error.message };
+    await client
+      .rpc('definir_senha_usuario', {
+        p_usuario_id: novoUser.id,
+        p_nova_senha: dados.senha.trim()
+      })
+      .then(undefined, () => null);
     if (tgId || zapId) {
       try {
         const keyUsr = `USUARIOS_CONTATOS_${empId.toUpperCase()}`;
@@ -5924,6 +5924,14 @@ export async function editarUsuarioEquipe(
     } catch {
       // non-blocking
     }
+    if (dados.novaSenha && dados.novaSenha.trim().length >= 4) {
+      await client
+        .rpc('definir_senha_usuario', {
+          p_usuario_id: usuarioAlvo.id,
+          p_nova_senha: dados.novaSenha.trim()
+        })
+        .then(undefined, () => null);
+    }
     notificarPlanilhaPosMutacao(sessao);
     return { ok: true, msg: `Dados de ${dados.nome} atualizados!` };
   }
@@ -7421,6 +7429,14 @@ export async function salvarMeuPerfilAdmin(
       .update(patch)
       .eq('id', sessao.usuario.id);
     if (error) return { ok: false, msg: error.message };
+    if (dados.novaSenha && dados.novaSenha.trim()) {
+      await client
+        .rpc('definir_senha_usuario', {
+          p_usuario_id: sessao.usuario.id,
+          p_nova_senha: dados.novaSenha.trim()
+        })
+        .then(undefined, () => null);
+    }
   } else {
     const db = loadLocalDb();
     const dup = db.usuarios.some(
