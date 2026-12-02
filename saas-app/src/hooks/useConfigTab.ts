@@ -16,6 +16,7 @@ import {
 } from '../services/thermalPrintService';
 import { getSupabaseConfig, saveSupabaseConfig, testarConexaoSupabaseReal } from '../services/supabaseClient';
 import { DEFAULT_GAS_WEBAPP_URL, dispararSyncPlanilhaImediata } from '../services/sheetBridgeService';
+import { normalizarPercentualDescontoInput, parsePercentualDesconto } from '../utils/descontoDinheiro';
 import schemaSqlRaw from '../../supabase/schema_saas_v2.sql?raw';
 
 export interface ConfigTabProps {
@@ -67,7 +68,10 @@ export function useConfigTab({
   );
   const [backupAuto, setBackupAuto] = useState(Boolean(extras?.backupAuto));
   const [taxaDeliveryPadrao, setTaxaDeliveryPadrao] = useState(
-    String(extras?.taxaDeliveryPadrao ?? 0)
+    String(extras?.taxaDeliveryPadrao ?? 5)
+  );
+  const [descontoMaximoDinheiroInput, setDescontoMaximoDinheiroInput] = useState(() =>
+    extras?.descontoMaximoDinheiroPct ? `${extras.descontoMaximoDinheiroPct}%` : '0%'
   );
   const [logoUrl, setLogoUrl] = useState(extras?.logoUrl || '');
 
@@ -93,7 +97,10 @@ export function useConfigTab({
       setAutoRefresh(Boolean(extras?.autoRefresh));
       setIntervaloRefreshMin(String(extras?.intervaloRefreshMin || 5));
       setBackupAuto(Boolean(extras?.backupAuto));
-      setTaxaDeliveryPadrao(String(extras?.taxaDeliveryPadrao ?? 0));
+      setTaxaDeliveryPadrao(String(extras?.taxaDeliveryPadrao ?? 5));
+      setDescontoMaximoDinheiroInput(
+        extras?.descontoMaximoDinheiroPct ? `${extras.descontoMaximoDinheiroPct}%` : '0%'
+      );
       setLogoUrl(extras?.logoUrl || '');
     }
     if (trocouUnidade || !telegramDirtyRef.current) {
@@ -297,6 +304,7 @@ export function useConfigTab({
           intervaloRefreshMin: intervaloNum,
           backupAuto,
           taxaDeliveryPadrao: Math.max(0, parseFloat(taxaDeliveryPadrao.replace(',', '.')) || 0),
+          descontoMaximoDinheiroPct: parsePercentualDesconto(descontoMaximoDinheiroInput),
           logoUrl: logoUrl.trim()
         }
       );
@@ -401,7 +409,7 @@ export function useConfigTab({
   }
 
   return {
-    sessao, snapshot, onNotify, onRefreshSyncStatus, onUnidadesAtualizadas, onAtualizarDados, emp, extras, isAdmin, isDonoOuAdmin, nome, setNome, donoNome, setDonoNome, cnpj, setCnpj, telefone, setTelefone, endereco, setEndereco, cidade, setCidade, instagramEmp, setInstagramEmp, facebookEmp, setFacebookEmp, chavePix, setChavePix, telegramToken, setTelegramToken, telegramChatId, setTelegramChatId, telegramDirtyRef, empresaDirtyRef, driveUrl, setDriveUrl, spreadsheetUrl, setSpreadsheetUrl, webappUrl, setWebappUrl, permitirEstoqueNegativo, setPermitirEstoqueNegativo, autoRefresh, setAutoRefresh, intervaloRefreshMin, setIntervaloRefreshMin, backupAuto, setBackupAuto, taxaDeliveryPadrao, setTaxaDeliveryPadrao, logoUrl, setLogoUrl, supaUrl, setSupaUrl, supaKey, setSupaKey, configMasterPublica, qrTelegramDataUrl, linkBotTelegram, googleClientId, setGoogleClientId, larguraTermica, setLarguraTermica, autoPrintDelivery, setAutoPrintDelivery, evoUrl, setEvoUrl, evoInstance, setEvoInstance, evoApiKey, setEvoApiKey, evoQrBase64, evoConectado, tipoUnidade, setTipoUnidade, nomeNovaUnidade, setNomeNovaUnidade, copiarProdutos, setCopiarProdutos, copiarClientes, setCopiarClientes, busy, handleConectarWhatsAppEvolution, handleTestarWhatsAppEvolution, handleAtivarBotPedidosTelegram, handleGerarQrTelegram, handleDetectarChatId, handleConectarGoogleDriveDireto, handleSalvarEmpresa, handleSincronizarBridgeAgora, handleTestarTelegram, handleSalvarETestarSupabase, handleCopiarSchemaSql, handleCriarUnidade
+    sessao, snapshot, onNotify, onRefreshSyncStatus, onUnidadesAtualizadas, onAtualizarDados, emp, extras, isAdmin, isDonoOuAdmin, nome, setNome, donoNome, setDonoNome, cnpj, setCnpj, telefone, setTelefone, endereco, setEndereco, cidade, setCidade, instagramEmp, setInstagramEmp, facebookEmp, setFacebookEmp, chavePix, setChavePix, telegramToken, setTelegramToken, telegramChatId, setTelegramChatId, telegramDirtyRef, empresaDirtyRef, driveUrl, setDriveUrl, spreadsheetUrl, setSpreadsheetUrl, webappUrl, setWebappUrl, permitirEstoqueNegativo, setPermitirEstoqueNegativo, autoRefresh, setAutoRefresh, intervaloRefreshMin, setIntervaloRefreshMin, backupAuto, setBackupAuto, taxaDeliveryPadrao, setTaxaDeliveryPadrao, descontoMaximoDinheiroInput, setDescontoMaximoDinheiroInput, normalizarPercentualDescontoInput, logoUrl, setLogoUrl, supaUrl, setSupaUrl, supaKey, setSupaKey, configMasterPublica, qrTelegramDataUrl, linkBotTelegram, googleClientId, setGoogleClientId, larguraTermica, setLarguraTermica, autoPrintDelivery, setAutoPrintDelivery, evoUrl, setEvoUrl, evoInstance, setEvoInstance, evoApiKey, setEvoApiKey, evoQrBase64, evoConectado, tipoUnidade, setTipoUnidade, nomeNovaUnidade, setNomeNovaUnidade, copiarProdutos, setCopiarProdutos, copiarClientes, setCopiarClientes, busy, handleConectarWhatsAppEvolution, handleTestarWhatsAppEvolution, handleAtivarBotPedidosTelegram, handleGerarQrTelegram, handleDetectarChatId, handleConectarGoogleDriveDireto, handleSalvarEmpresa, handleSincronizarBridgeAgora, handleTestarTelegram, handleSalvarETestarSupabase, handleCopiarSchemaSql, handleCriarUnidade
   };
 }
 export type ConfigTabState = ReturnType<typeof useConfigTab>;

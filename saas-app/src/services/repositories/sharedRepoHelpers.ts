@@ -47,7 +47,8 @@ export function carregarConfigsExtrasLocal(empresaId: string): ConfigsSistemaExt
     autoRefresh: true,
     intervaloRefreshMin: 5,
     backupAuto: true,
-    taxaDeliveryPadrao: 0,
+    taxaDeliveryPadrao: 5,
+    descontoMaximoDinheiroPct: 0,
     logoUrl: ''
   };
   try {

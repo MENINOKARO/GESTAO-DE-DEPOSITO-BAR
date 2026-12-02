@@ -4,6 +4,8 @@ import {
   atualizarStatusDelivery, criarPedidoDelivery, notificarMotoboyDespachoWhatsApp,
   obterMapaComprovantesPixDelivery, type PixComprovanteInfo
 } from '../services/dataRepository';
+import { carregarConfigsExtrasLocal } from '../services/repositories/sharedRepoHelpers';
+import { calcularDescontoDinheiro, parsePercentualDesconto } from '../utils/descontoDinheiro';
 import { beep, beepErro } from '../utils/soundFeedback';
 import {
   getAutoPrintDeliveryEmpresa
@@ -39,7 +41,7 @@ export const LABEL_BOTAO: Record<string, string> = {
 
 export function useDelivery({
   sessao, pedidos, produtos, clientes, motoboys = [], permitirEstoqueNegativo,
-  taxaDeliveryPadrao = 0, secaoInicial = null, onIrAba, onNotify, onAtualizar
+  taxaDeliveryPadrao = 5, secaoInicial = null, onIrAba, onNotify, onAtualizar
 }: DeliveryTabProps) {
   const [secaoAtiva, setSecaoAtiva] = useState<'novo' | 'fila' | null>(secaoInicial);
   const taxaPadraoStr = (Number(taxaDeliveryPadrao) || 0).toFixed(2);
@@ -50,6 +52,7 @@ export function useDelivery({
   const [referencia, setReferencia] = useState('');
   const [taxaEntrega, setTaxaEntrega] = useState(taxaPadraoStr);
   const [formaPgto, setFormaPgto] = useState<FormaPagamento>('Dinheiro');
+  const [descontoDinheiroInput, setDescontoDinheiroInput] = useState('');
   const [entregador, setEntregador] = useState('');
   const [observacoes, setObservacoes] = useState('');
   const [itens, setItens] = useState<ItemCarrinho[]>([]);
@@ -99,7 +102,16 @@ export function useDelivery({
   }
 
   const totalItens = itens.reduce((acc, i) => acc + i.quantidade * i.produto.preco_venda, 0);
-  const totalPedido = totalItens + (parseFloat(taxaEntrega) || 0);
+  const limiteDescontoDinheiro = Number(
+    carregarConfigsExtrasLocal(sessao.unidadeAtivaId).descontoMaximoDinheiroPct
+  ) || 0;
+  const descontoInfoDelivery = calcularDescontoDinheiro(
+    totalItens,
+    formaPgto,
+    parsePercentualDesconto(descontoDinheiroInput),
+    limiteDescontoDinheiro
+  );
+  const totalPedido = descontoInfoDelivery.totalComDesconto + (parseFloat(taxaEntrega) || 0);
 
   const pedidosOrdenados = [...pedidos].sort(
     (a, b) => new Date(a.data_hora || 0).getTime() - new Date(b.data_hora || 0).getTime()
@@ -204,7 +216,8 @@ export function useDelivery({
           formaPagamento: formaPgto,
           entregador,
           observacoes: obsFinal,
-          itens
+          itens,
+          descontoPct: descontoInfoDelivery.descontoPctAplicado
         },
         permitirEstoqueNegativo
       );
@@ -215,6 +228,7 @@ export function useDelivery({
         setReferencia('');
         setEntregador('');
         setTaxaEntrega(taxaPadraoStr);
+        setDescontoDinheiroInput('');
         setObservacoes('');
         setItens([]);
         onNotify(res.msg, 'success');
@@ -268,7 +282,7 @@ export function useDelivery({
   }
 
   return {
-    sessao, pedidos, produtos, clientes, motoboys, permitirEstoqueNegativo, onIrAba, onNotify, onAtualizar, secaoAtiva, setSecaoAtiva, autoPrint, setAutoPrint, cliente, setCliente, telefone, setTelefone, endereco, setEndereco, referencia, setReferencia, taxaEntrega, setTaxaEntrega, formaPgto, setFormaPgto, entregador, setEntregador, observacoes, setObservacoes, itens, setItens, produtoSelId, qtdSel, setQtdSel, unitSel, setUnitSel, filtroFila, setFiltroFila, modalClienteAberto, setModalClienteAberto, isDonoOuAdmin, pedidoDespachar, setPedidoDespachar, entregadorDespacho, setEntregadorDespacho, pixMapa, setPixMapa, busy, setBusy, produtosOrdenados, handleSelecionarCliente, totalItens, totalPedido, pedidosPendentes, pedidosExibidos, ajustarQtdInput, handleSelectProdutoDelivery, adicionarItemLista, removerItemDelivery, handleCriarPedido, handleMudarStatus
+    sessao, pedidos, produtos, clientes, motoboys, permitirEstoqueNegativo, onIrAba, onNotify, onAtualizar, secaoAtiva, setSecaoAtiva, autoPrint, setAutoPrint, cliente, setCliente, telefone, setTelefone, endereco, setEndereco, referencia, setReferencia, taxaEntrega, setTaxaEntrega, formaPgto, setFormaPgto, descontoDinheiroInput, setDescontoDinheiroInput, limiteDescontoDinheiro, descontoInfoDelivery, entregador, setEntregador, observacoes, setObservacoes, itens, setItens, produtoSelId, qtdSel, setQtdSel, unitSel, setUnitSel, filtroFila, setFiltroFila, modalClienteAberto, setModalClienteAberto, isDonoOuAdmin, pedidoDespachar, setPedidoDespachar, entregadorDespacho, setEntregadorDespacho, pixMapa, setPixMapa, busy, setBusy, produtosOrdenados, handleSelecionarCliente, totalItens, totalPedido, pedidosPendentes, pedidosExibidos, ajustarQtdInput, handleSelectProdutoDelivery, adicionarItemLista, removerItemDelivery, handleCriarPedido, handleMudarStatus
   };
 }
 export type DeliveryState = ReturnType<typeof useDelivery>;

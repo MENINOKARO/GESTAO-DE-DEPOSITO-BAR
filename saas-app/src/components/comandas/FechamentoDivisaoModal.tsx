@@ -14,6 +14,9 @@ import {
   PixPaymentBox
 } from '../PixPaymentBox';
 import {
+  DescontoDinheiroBox
+} from '../common/DescontoDinheiroBox';
+import {
   BOTOES_PGTO
 } from '../../hooks/useComandas';
 import type { ComandasState } from '../../hooks/useComandas';
@@ -37,6 +40,10 @@ export function FechamentoDivisaoModal({ cm }: { cm: ComandasState }) {
     setCobrarTaxa10,
     taxaServicoInput,
     setTaxaServicoInput,
+    descontoDinheiroInput,
+    setDescontoDinheiroInput,
+    limiteDescontoDinheiro,
+    descontoInfoComanda,
     obterPagamentosComanda,
     handleExecutarPagamentoComanda,
     comandaFechar,
@@ -234,7 +241,10 @@ export function FechamentoDivisaoModal({ cm }: { cm: ComandasState }) {
                     key={b.forma}
                     type="button"
                     className={`pay-btn ${formaFechar === b.forma ? 'active' : ''}`}
-                    onClick={() => setFormaFechar(b.forma)}
+                    onClick={() => {
+                      setFormaFechar(b.forma);
+                      if (b.forma !== 'Dinheiro') setDescontoDinheiroInput('');
+                    }}
                   >
                     {b.label}
                   </button>
@@ -287,7 +297,21 @@ export function FechamentoDivisaoModal({ cm }: { cm: ComandasState }) {
             )}
 
             {formaFechar === 'Dinheiro' && (
-              <div
+              <>
+                {!isParcialValido && (
+                  <div style={{ marginBottom: 10 }}>
+                    <DescontoDinheiroBox
+                      formaPagamento={formaFechar}
+                      subtotalBruto={valModalFecharNum}
+                      descontoInput={descontoDinheiroInput}
+                      onDescontoInputChange={setDescontoDinheiroInput}
+                      limiteMaximoPct={limiteDescontoDinheiro}
+                      descontoValor={descontoInfoComanda.descontoValor}
+                      limitadoPeloTeto={descontoInfoComanda.limitadoPeloTeto}
+                    />
+                  </div>
+                )}
+                <div
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -321,6 +345,7 @@ export function FechamentoDivisaoModal({ cm }: { cm: ComandasState }) {
                   </span>
                 )}
               </div>
+              </>
             )}
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap', paddingTop: 10, borderTop: '1px solid var(--border-subtle)' }}>

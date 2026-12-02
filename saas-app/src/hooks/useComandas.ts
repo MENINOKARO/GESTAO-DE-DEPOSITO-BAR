@@ -4,6 +4,8 @@ import {
   abrirComanda, adicionarItemComanda, arquivarComandasQuitadasOuVazias,
   receberEFecharComanda, registrarPagamentoParcialComanda, removerItemComanda
 } from '../services/dataRepository';
+import { carregarConfigsExtrasLocal } from '../services/repositories/sharedRepoHelpers';
+import { calcularDescontoDinheiro, parsePercentualDesconto } from '../utils/descontoDinheiro';
 import { beep, beepErro } from '../utils/soundFeedback';
 import { enviarExtratoAutomaticoCliente, getAutoPrintDeliveryEmpresa, imprimirCupomTermicoComanda } from '../services/thermalPrintService';
 
@@ -53,6 +55,7 @@ export function useComandas({
   const [obsOutroFechar, setObsOutroFechar] = useState('');
   const [cobrarTaxa10, setCobrarTaxa10] = useState(false);
   const [taxaServicoInput, setTaxaServicoInput] = useState('0.00');
+  const [descontoDinheiroInput, setDescontoDinheiroInput] = useState('');
   const [comandaEncerradaVisualizar, setComandaEncerradaVisualizar] = useState<Comanda | null>(null);
   const [promptImprimirComanda, setPromptImprimirComanda] = useState<{
     pedido: string;
@@ -344,7 +347,14 @@ export function useComandas({
     setBusy(true);
     try {
       const taxa10Total = Math.max(0, parseFloat(taxaServicoInput.replace(',', '.')) || 0);
-      const res = await receberEFecharComanda(sessao, comandaFechar, formaFechar, obsOutroFechar, taxa10Total);
+      const res = await receberEFecharComanda(
+        sessao,
+        comandaFechar,
+        formaFechar,
+        obsOutroFechar,
+        taxa10Total,
+        descontoInfoComanda.descontoPctAplicado
+      );
       if (res.ok) {
         const dadosExtrato = {
           pedido: comandaFechar.pedido,
@@ -415,14 +425,24 @@ export function useComandas({
   const isParcialValido = valParcialEfetivo > 0 && valParcialEfetivo < saldoModalFechar - 0.009;
   const restanteAposModal = Math.max(0, saldoModalFechar - valParcialEfetivo);
   const taxaServicoNum = Math.max(0, parseFloat(String(taxaServicoInput).replace(',', '.')) || 0);
-  const totalACobrarComTaxa = Number(((isParcialValido ? valParcialEfetivo : valModalFecharNum) + taxaServicoNum).toFixed(2));
+  const limiteDescontoDinheiro = Number(
+    carregarConfigsExtrasLocal(sessao.unidadeAtivaId).descontoMaximoDinheiroPct
+  ) || 0;
+  const baseComandaAtual = isParcialValido ? valParcialEfetivo : valModalFecharNum;
+  const descontoInfoComanda = calcularDescontoDinheiro(
+    baseComandaAtual,
+    formaFechar,
+    isParcialValido ? 0 : parsePercentualDesconto(descontoDinheiroInput),
+    limiteDescontoDinheiro
+  );
+  const totalACobrarComTaxa = Number((descontoInfoComanda.totalComDesconto + taxaServicoNum).toFixed(2));
   const trocoModal = Math.max(0, recebidoDinNum - totalACobrarComTaxa);
 
   const unitAddNum = parseFloat(unitAdd) || 0;
   const subtotalAddPreview = qtdAdd * unitAddNum;
 
   return {
-    sessao, empresa, comandas, produtos, clientes, caixa, permitirEstoqueNegativo, onNotify, onAtualizar, clienteNovo, setClienteNovo, modalClienteAberto, setModalClienteAberto, busy, setBusy, comandaDetalhesId, setComandaDetalhesId, secaoAddAberta, setSecaoAddAberta, prodAddId, setProdAddId, qtdAdd, setQtdAdd, unitAdd, setUnitAdd, itemEstornar, setItemEstornar, comandaFecharId, setComandaFecharId, comandaEncerrarZerada, setComandaEncerrarZerada, valorPagar, setValorPagar, formaFechar, setFormaFechar, valorRecebidoDinheiro, setValorRecebidoDinheiro, obsOutroFechar, setObsOutroFechar, cobrarTaxa10, setCobrarTaxa10, taxaServicoInput, setTaxaServicoInput, comandaEncerradaVisualizar, setComandaEncerradaVisualizar, promptImprimirComanda, setPromptImprimirComanda, isDonoOuAdmin, isVendedor, abertas, encerradas, qtdQuitadasOuVazias, produtosOrdenados, obterSaldoComanda, obterPagamentosComanda, handleAbrir, abrirDetalhes, handleSelectProdutoAdd, handleConfirmarAddItem, handleConfirmarEstornoItem, acionarEncerramentoCard, abrirModalFecharComanda, handleConfirmarEncerrarZerada, handleExecutarPagamentoComanda, handleArquivarLote, comandaDetalhes, comandaFechar, saldoModalFechar, valModalFecharNum, recebidoDinNum, valParcialEfetivo, restanteAposModal, taxaServicoNum, totalACobrarComTaxa, trocoModal, unitAddNum, subtotalAddPreview, isParcialValido
+    sessao, empresa, comandas, produtos, clientes, caixa, permitirEstoqueNegativo, onNotify, onAtualizar, clienteNovo, setClienteNovo, modalClienteAberto, setModalClienteAberto, busy, setBusy, comandaDetalhesId, setComandaDetalhesId, secaoAddAberta, setSecaoAddAberta, prodAddId, setProdAddId, qtdAdd, setQtdAdd, unitAdd, setUnitAdd, itemEstornar, setItemEstornar, comandaFecharId, setComandaFecharId, comandaEncerrarZerada, setComandaEncerrarZerada, valorPagar, setValorPagar, formaFechar, setFormaFechar, valorRecebidoDinheiro, setValorRecebidoDinheiro, obsOutroFechar, setObsOutroFechar, cobrarTaxa10, setCobrarTaxa10, taxaServicoInput, setTaxaServicoInput, descontoDinheiroInput, setDescontoDinheiroInput, limiteDescontoDinheiro, descontoInfoComanda, comandaEncerradaVisualizar, setComandaEncerradaVisualizar, promptImprimirComanda, setPromptImprimirComanda, isDonoOuAdmin, isVendedor, abertas, encerradas, qtdQuitadasOuVazias, produtosOrdenados, obterSaldoComanda, obterPagamentosComanda, handleAbrir, abrirDetalhes, handleSelectProdutoAdd, handleConfirmarAddItem, handleConfirmarEstornoItem, acionarEncerramentoCard, abrirModalFecharComanda, handleConfirmarEncerrarZerada, handleExecutarPagamentoComanda, handleArquivarLote, comandaDetalhes, comandaFechar, saldoModalFechar, valModalFecharNum, recebidoDinNum, valParcialEfetivo, restanteAposModal, taxaServicoNum, totalACobrarComTaxa, trocoModal, unitAddNum, subtotalAddPreview, isParcialValido
   };
 }
 export type ComandasState = ReturnType<typeof useComandas>;

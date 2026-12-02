@@ -13,6 +13,9 @@ import {
 import {
   NumberStepper
 } from '../NumberStepper';
+import {
+  DescontoDinheiroBox
+} from '../common/DescontoDinheiroBox';
 import type {
   FormaPagamento
 } from '../../types/domain';
@@ -33,6 +36,10 @@ export function NovoPedidoDeliveryModal({ d }: { d: DeliveryState }) {
     setTaxaEntrega,
     formaPgto,
     setFormaPgto,
+    descontoDinheiroInput,
+    setDescontoDinheiroInput,
+    limiteDescontoDinheiro,
+    descontoInfoDelivery,
     entregador,
     setEntregador,
     observacoes,
@@ -41,10 +48,7 @@ export function NovoPedidoDeliveryModal({ d }: { d: DeliveryState }) {
     produtoSelId,
     qtdSel,
     setQtdSel,
-    unitSel,
-    setUnitSel,
     setModalClienteAberto,
-    isDonoOuAdmin,
     busy,
     produtosOrdenados,
     handleSelecionarCliente,
@@ -53,6 +57,7 @@ export function NovoPedidoDeliveryModal({ d }: { d: DeliveryState }) {
     adicionarItemLista,
     removerItemDelivery,
     handleCriarPedido,
+    totalItens,
     totalPedido
   } = d;
 
@@ -150,7 +155,11 @@ export function NovoPedidoDeliveryModal({ d }: { d: DeliveryState }) {
               <select
                 className="field-select"
                 value={formaPgto}
-                onChange={(e) => setFormaPgto(e.target.value as FormaPagamento)}
+                onChange={(e) => {
+                  const nova = e.target.value as FormaPagamento;
+                  setFormaPgto(nova);
+                  if (nova !== 'Dinheiro') setDescontoDinheiroInput('');
+                }}
               >
                 <option value="Dinheiro">💵 Dinheiro</option>
                 <option value="PIX">💠 PIX</option>
@@ -187,9 +196,6 @@ export function NovoPedidoDeliveryModal({ d }: { d: DeliveryState }) {
               <label className="field-label" style={{ marginBottom: 0 }}>
                 🛒 Adicionar Produto ao Pedido
               </label>
-              <span style={{ fontSize: 10.5, color: '#94a3b8' }}>
-                {isDonoOuAdmin ? 'Valor editável antes de adicionar' : '🔒 Valor fixo p/ vendedor'}
-              </span>
             </div>
 
             {/* Linha 1: Seletor de Produto em Largura Total */}
@@ -210,8 +216,8 @@ export function NovoPedidoDeliveryModal({ d }: { d: DeliveryState }) {
               })}
             </select>
 
-            {/* Linha 2: Stepper Qtd + Valor Unitário + Botão Adicionar */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: 10, alignItems: 'end' }}>
+            {/* Linha 2: Stepper Qtd + Botão Adicionar */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 10, alignItems: 'end' }}>
               <div>
                 <span style={{ display: 'block', fontSize: 10.5, color: 'var(--text-muted)', marginBottom: 4 }}>
                   Quantidade
@@ -242,27 +248,6 @@ export function NovoPedidoDeliveryModal({ d }: { d: DeliveryState }) {
                     <Plus size={12} />
                   </button>
                 </div>
-              </div>
-
-              <div>
-                <span style={{ display: 'block', fontSize: 10.5, color: 'var(--text-muted)', marginBottom: 4 }}>
-                  Valor Unit. (R$)
-                </span>
-                <NumberStepper
-                  step={0.5}
-                  min={0}
-                  decimals={2}
-                  placeholder="0,00"
-                  value={unitSel}
-                  onChange={setUnitSel}
-                  readOnly={!isDonoOuAdmin}
-                  disabled={!isDonoOuAdmin || !produtoSelId}
-                  title={
-                    isDonoOuAdmin
-                      ? 'Valor unitário editável somente no momento de adicionar'
-                      : 'Valor unitário'
-                  }
-                />
               </div>
 
               <button
@@ -326,6 +311,16 @@ export function NovoPedidoDeliveryModal({ d }: { d: DeliveryState }) {
               onChange={(e) => setObservacoes(e.target.value)}
             />
           </div>
+
+          <DescontoDinheiroBox
+            formaPagamento={formaPgto}
+            subtotalBruto={totalItens}
+            descontoInput={descontoDinheiroInput}
+            onDescontoInputChange={setDescontoDinheiroInput}
+            limiteMaximoPct={limiteDescontoDinheiro}
+            descontoValor={descontoInfoDelivery.descontoValor}
+            limitadoPeloTeto={descontoInfoDelivery.limitadoPeloTeto}
+          />
 
           {/* 7. RESUMO E BOTÃO FINALIZAR */}
           <div

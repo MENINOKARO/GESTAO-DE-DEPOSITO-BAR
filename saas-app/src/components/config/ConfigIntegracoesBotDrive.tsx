@@ -288,15 +288,17 @@ export function ConfigIntegracoesBotDrive({ cfg }: { cfg: ConfigTabState }) {
             />
           </div>
 
-          <div>
-            <label className="field-label">URL do Bridge Apps Script / Telegram (WEBAPP_URL)</label>
-            <input
-              className="field-input"
-              placeholder="https://script.google.com/macros/s/.../exec"
-              value={webappUrl}
-              onChange={(e) => setWebappUrl(e.target.value)}
-            />
-          </div>
+          {isAdmin && (
+            <div>
+              <label className="field-label">URL do Bridge Apps Script / Telegram (WEBAPP_URL)</label>
+              <input
+                className="field-input"
+                placeholder="https://script.google.com/macros/s/.../exec"
+                value={webappUrl}
+                onChange={(e) => setWebappUrl(e.target.value)}
+              />
+            </div>
+          )}
 
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
             <button

@@ -26,8 +26,13 @@ import {
   formatarCodigoPedidoPadrao,
   gerarProximoIdContasReceber,
   normalizarNomeClienteChave,
-  normalizarTelefoneDigitos
+  normalizarTelefoneDigitos,
+  carregarConfigsExtrasLocal
 } from './sharedRepoHelpers';
+import {
+  calcularDescontoDinheiro,
+  distribuirDescontoNosItens
+} from '../../utils/descontoDinheiro';
 import {
   registrarOuAcumularTaxaEntregaMotoboy
 } from './financeiroRepo';
@@ -46,6 +51,7 @@ export async function criarPedidoDelivery(
     entregador: string;
     observacoes: string;
     itens: ItemCarrinho[];
+    descontoPct?: number;
   },
   permitirEstoqueNegativo = false
 ): Promise<{ ok: boolean; msg: string; pedido?: DeliveryPedido }> {
@@ -122,20 +128,30 @@ export async function criarPedidoDelivery(
   }
 
   const agora = new Date().toISOString();
-  const itensNorm = dados.itens.map((i) => {
-    const precoUnit = podeAlterarValor
+  const limiteDesconto = Number(carregarConfigsExtrasLocal(empId).descontoMaximoDinheiroPct) || 0;
+  const itensBaseDel = dados.itens.map((i) => ({
+    item: i,
+    quantidade: i.quantidade,
+    precoUnitario: podeAlterarValor
       ? i.produto.preco_venda
-      : mapaPrecoDel.get(i.produto.id) ?? i.produto.preco_venda;
-    return {
-      id: gerarId('DIT'),
-      produto_id: i.produto.id,
-      produto_nome: i.produto.nome,
-      quantidade: i.quantidade,
-      preco_unitario: precoUnit,
-      subtotal: Number((i.quantidade * precoUnit).toFixed(2)),
-      hora: agora
-    };
-  });
+      : mapaPrecoDel.get(i.produto.id) ?? i.produto.preco_venda
+  }));
+  const brutoDel = itensBaseDel.reduce((acc, x) => acc + x.quantidade * x.precoUnitario, 0);
+  const descDel = calcularDescontoDinheiro(
+    brutoDel,
+    dados.formaPagamento,
+    Number(dados.descontoPct) || 0,
+    limiteDesconto
+  );
+  const itensNorm = distribuirDescontoNosItens(itensBaseDel, descDel.descontoValor).map((x) => ({
+    id: gerarId('DIT'),
+    produto_id: x.item.produto.id,
+    produto_nome: x.item.produto.nome,
+    quantidade: x.quantidade,
+    preco_unitario: x.precoUnitarioLiquido,
+    subtotal: x.valorTotalLiquido,
+    hora: agora
+  }));
 
   const valorProdutos = Number(
     itensNorm.reduce((acc, i) => acc + i.subtotal, 0).toFixed(2)

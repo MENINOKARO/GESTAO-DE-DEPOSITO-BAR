@@ -22,30 +22,37 @@ import {
   gerarProximoIdSequencial,
   calcularProximoNumeroSequencial,
   gerarProximoIdVendaBalcao,
-  normalizarNomeClienteChave
+  normalizarNomeClienteChave,
+  carregarConfigsExtrasLocal
 } from './sharedRepoHelpers';
 import {
   validarLimiteFiadoCliente
 } from './clientesEquipeRepo';
+import {
+  calcularDescontoDinheiro,
+  distribuirDescontoNosItens
+} from '../../utils/descontoDinheiro';
 
 export async function registrarVendaPdv(
   sessao: SessaoAtiva,
   itens: ItemCarrinho[],
   formaPagamento: FormaPagamento,
   clienteNome: string,
-  permitirEstoqueNegativo = false
+  permitirEstoqueNegativo = false,
+  descontoPct = 0
 ): Promise<{ ok: boolean; msg: string; pedidoId?: string }> {
   if (itens.length === 0) {
     return { ok: false, msg: 'Adicione pelo menos 1 produto ao carrinho.' };
   }
+
+  const empId = sessao.unidadeAtivaId;
+  const limiteDesconto = Number(carregarConfigsExtrasLocal(empId).descontoMaximoDinheiroPct) || 0;
 
   if (formaPagamento === 'Fiado') {
     const totalPdv = itens.reduce((acc, i) => acc + i.quantidade * i.produto.preco_venda, 0);
     const valLim = await validarLimiteFiadoCliente(sessao, clienteNome, totalPdv);
     if (!valLim.ok) return { ok: false, msg: valLim.msg || 'Limite de fiado excedido.' };
   }
-
-  const empId = sessao.unidadeAtivaId;
 
   const supaClient = getTenantSupabaseClient(sessao);
   const perfil = String(sessao.usuario.perfil || '').toUpperCase();
@@ -79,13 +86,22 @@ export async function registrarVendaPdv(
       }
     }
 
-    const payloadItens = itens.map((i) => ({
-      produto_id: i.produto.id,
-      produto_nome: i.produto.nome,
+    const itensBaseSupa = itens.map((i) => ({
+      item: i,
       quantidade: i.quantidade,
-      preco_unitario: podeAlterarValor
+      precoUnitario: podeAlterarValor
         ? i.produto.preco_venda
         : mapaPreco.get(i.produto.id) ?? i.produto.preco_venda
+    }));
+    const brutoSupa = itensBaseSupa.reduce((acc, x) => acc + x.quantidade * x.precoUnitario, 0);
+    const descSupa = calcularDescontoDinheiro(brutoSupa, formaPagamento, descontoPct, limiteDesconto);
+    const itensLiquidosSupa = distribuirDescontoNosItens(itensBaseSupa, descSupa.descontoValor);
+
+    const payloadItens = itensLiquidosSupa.map((x) => ({
+      produto_id: x.item.produto.id,
+      produto_nome: x.item.produto.nome,
+      quantidade: x.quantidade,
+      preco_unitario: x.precoUnitarioLiquido
     }));
     const { data, error } = await supaClient.rpc('rpc_registrar_venda_atomica', {
       p_empresa_id: empId,
@@ -146,9 +162,18 @@ export async function registrarVendaPdv(
   }
   const pedidoId = `B - ${String(maxB + 1).padStart(4, '0')}`;
   let total = 0;
+  const itensBaseLocal = itens.map((item) => ({
+    item,
+    quantidade: item.quantidade,
+    precoUnitario: item.produto.preco_venda
+  }));
+  const brutoLocal = itensBaseLocal.reduce((acc, x) => acc + x.quantidade * x.precoUnitario, 0);
+  const descLocal = calcularDescontoDinheiro(brutoLocal, formaPagamento, descontoPct, limiteDesconto);
+  const itensLiquidosLocal = distribuirDescontoNosItens(itensBaseLocal, descLocal.descontoValor);
 
-  for (const item of itens) {
-    const subtotal = Number((item.quantidade * item.produto.preco_venda).toFixed(2));
+  for (const x of itensLiquidosLocal) {
+    const item = x.item;
+    const subtotal = x.valorTotalLiquido;
     total += subtotal;
 
     db.vendas.unshift({
@@ -158,7 +183,7 @@ export async function registrarVendaPdv(
       produto_id: item.produto.id,
       produto_nome: item.produto.nome,
       quantidade: item.quantidade,
-      valor_unitario: item.produto.preco_venda,
+      valor_unitario: x.precoUnitarioLiquido,
       valor_total: subtotal,
       forma_pagamento: formaPagamento,
       origem: 'Balcão',

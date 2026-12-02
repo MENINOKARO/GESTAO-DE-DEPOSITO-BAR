@@ -25,6 +25,9 @@ import {
   registrarPagamentoParcialComanda,
   registrarVendaPdv
 } from '../services/dataRepository';
+import { carregarConfigsExtrasLocal } from '../services/repositories/sharedRepoHelpers';
+import { DescontoDinheiroBox } from './common/DescontoDinheiroBox';
+import { calcularDescontoDinheiro, parsePercentualDesconto } from '../utils/descontoDinheiro';
 import { formatarMoeda } from '../utils/formatters';
 import {
   enviarExtratoAutomaticoCliente,
@@ -77,13 +80,14 @@ export function PdvTab({
   const [modalFecharVendaAberto, setModalFecharVendaAberto] = useState(false);
   const [processando, setProcessando] = useState(false);
 
-  // Lançamento rápido com valor customizado (apenas ADMIN e DONO, somente antes de entrar no carrinho)
+  // Lançamento rápido de produto
   const [prodSelPdvId, setProdSelPdvId] = useState('');
   const [qtdSelPdv, setQtdSelPdv] = useState('1');
-  const [unitSelPdv, setUnitSelPdv] = useState('');
+  const [descontoDinheiroInput, setDescontoDinheiroInput] = useState('');
 
-  const perfil = String(sessao.usuario.perfil || '').toUpperCase();
-  const isDonoOuAdmin = perfil === 'DONO' || perfil === 'ADMIN';
+  const limiteDescontoDinheiro = Number(
+    carregarConfigsExtrasLocal(sessao.unidadeAtivaId).descontoMaximoDinheiroPct
+  ) || 0;
 
   const buscaInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -124,8 +128,16 @@ export function PdvTab({
     0
   );
 
+  const descontoInfoPdv = calcularDescontoDinheiro(
+    totalCarrinho,
+    formaPgto,
+    parsePercentualDesconto(descontoDinheiroInput),
+    limiteDescontoDinheiro
+  );
+  const totalPagarPdv = descontoInfoPdv.totalComDesconto;
+
   const valorRecebidoNum = parseFloat(valorRecebidoDinheiro) || 0;
-  const trocoDinheiro = Math.max(0, valorRecebidoNum - totalCarrinho);
+  const trocoDinheiro = Math.max(0, valorRecebidoNum - totalPagarPdv);
 
   function obterEstoqueAtualProduto(prod: Produto): number {
     const encontrado = produtos.find((x) => x.id === prod.id);
@@ -166,12 +178,6 @@ export function PdvTab({
 
   function handleSelectProdutoRapidoPdv(id: string) {
     setProdSelPdvId(id);
-    const p = produtos.find((x) => x.id === id);
-    if (p) {
-      setUnitSelPdv(Number(p.preco_venda).toFixed(2));
-    } else {
-      setUnitSelPdv('');
-    }
   }
 
   function handleLancarProdutoRapidoPdv() {
@@ -199,17 +205,12 @@ export function PdvTab({
       return;
     }
 
-    const parsedUnit = parseFloat(unitSelPdv);
-    const precoLancado =
-      isDonoOuAdmin && !isNaN(parsedUnit) && parsedUnit > 0
-        ? Number(parsedUnit.toFixed(2))
-        : Number(prod.preco_venda);
+    const precoLancado = Number(prod.preco_venda);
 
     beep();
     setCarrinho((prev) => {
       const idx = prev.findIndex((i) => i.produto.id === prod.id);
       if (idx >= 0) {
-        // Já está no carrinho: não altera mais o preço unitário, apenas soma a quantidade
         return prev.map((item, k) =>
           k === idx ? { ...item, quantidade: item.quantidade + qtd } : item
         );
@@ -224,7 +225,6 @@ export function PdvTab({
     });
     setProdSelPdvId('');
     setQtdSelPdv('1');
-    setUnitSelPdv('');
   }
 
   function alterarQtd(prodId: string, delta: number) {
@@ -257,6 +257,7 @@ export function PdvTab({
   function limparCarrinho() {
     setCarrinho([]);
     setValorRecebidoDinheiro('');
+    setDescontoDinheiroInput('');
   }
 
   function validarPreEstoqueCarrinho(): boolean {
@@ -282,6 +283,7 @@ export function PdvTab({
     }
     if (!validarPreEstoqueCarrinho()) return;
     setValorRecebidoDinheiro('');
+    setDescontoDinheiroInput('');
     setModalFecharVendaAberto(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [carrinho, permitirEstoqueNegativo, onNotify]);
@@ -305,7 +307,8 @@ export function PdvTab({
         carrinho,
         formaPgto,
         clienteNome.trim() || 'Consumidor Final (Balcão)',
-        permitirEstoqueNegativo
+        permitirEstoqueNegativo,
+        descontoInfoPdv.descontoPctAplicado
       );
       if (res.ok) {
         const nomeCliFinal = clienteNome.trim() || 'Consumidor Final (Balcão)';
@@ -318,7 +321,7 @@ export function PdvTab({
             subtotal: it.quantidade * precoUnit
           };
         });
-        const totalVenda = itensExtrato.reduce((acc, it) => acc + it.subtotal, 0);
+        const totalVenda = totalPagarPdv;
         const pedidoNum = new Date().toISOString().slice(11, 19).replace(/:/g, '');
         if (getAutoPrintDeliveryEmpresa(sessao.unidadeAtivaId)) {
           imprimirCupomTermicoVenda(
@@ -602,11 +605,6 @@ export function PdvTab({
             <label className="field-label" style={{ marginBottom: 0 }}>
               ➕ Lançar Produto no Carrinho
             </label>
-            {isDonoOuAdmin && (
-              <span style={{ fontSize: 10.5, color: '#94a3b8' }}>
-                Valor editável antes de adicionar
-              </span>
-            )}
           </div>
 
           <select
@@ -626,7 +624,7 @@ export function PdvTab({
             })}
           </select>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '0.85fr 1fr auto', gap: 8, alignItems: 'end' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, alignItems: 'end' }}>
             <div>
               <span style={{ display: 'block', fontSize: 10.5, color: 'var(--text-muted)', marginBottom: 3 }}>
                 Quantidade
@@ -637,26 +635,6 @@ export function PdvTab({
                 value={qtdSelPdv}
                 onChange={setQtdSelPdv}
                 title="Quantidade"
-              />
-            </div>
-            <div>
-              <span style={{ display: 'block', fontSize: 10.5, color: 'var(--text-muted)', marginBottom: 3 }}>
-                Valor Unit. (R$)
-              </span>
-              <NumberStepper
-                min={0}
-                step={0.5}
-                decimals={2}
-                placeholder="0,00"
-                value={unitSelPdv}
-                onChange={setUnitSelPdv}
-                readOnly={!isDonoOuAdmin}
-                disabled={!isDonoOuAdmin || !prodSelPdvId}
-                title={
-                  isDonoOuAdmin
-                    ? 'Valor unitário editável somente no momento de adicionar ao carrinho'
-                    : 'Valor unitário'
-                }
               />
             </div>
             <button
@@ -829,7 +807,7 @@ export function PdvTab({
               }}
             >
               <span style={{ fontSize: 13, fontWeight: 700, color: '#a7f3d0' }}>TOTAL A PAGAR:</span>
-              <strong style={{ fontSize: 24, color: '#34d399' }}>{formatarMoeda(totalCarrinho)}</strong>
+              <strong style={{ fontSize: 24, color: '#34d399' }}>{formatarMoeda(totalPagarPdv)}</strong>
             </div>
 
             <div style={{ marginBottom: 12 }}>
@@ -840,12 +818,27 @@ export function PdvTab({
                     key={b.forma}
                     type="button"
                     className={`pay-btn ${formaPgto === b.forma ? 'active' : ''}`}
-                    onClick={() => setFormaPgto(b.forma)}
+                    onClick={() => {
+                      setFormaPgto(b.forma);
+                      if (b.forma !== 'Dinheiro') setDescontoDinheiroInput('');
+                    }}
                   >
                     {b.label}
                   </button>
                 ))}
               </div>
+            </div>
+
+            <div style={{ marginBottom: formaPgto === 'Dinheiro' ? 10 : 0 }}>
+              <DescontoDinheiroBox
+                formaPagamento={formaPgto}
+                subtotalBruto={totalCarrinho}
+                descontoInput={descontoDinheiroInput}
+                onDescontoInputChange={setDescontoDinheiroInput}
+                limiteMaximoPct={limiteDescontoDinheiro}
+                descontoValor={descontoInfoPdv.descontoValor}
+                limitadoPeloTeto={descontoInfoPdv.limitadoPeloTeto}
+              />
             </div>
 
             {formaPgto === 'Dinheiro' && (

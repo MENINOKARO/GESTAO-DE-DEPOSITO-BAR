@@ -273,6 +273,7 @@ export interface ConfigsSistemaExtras {
   intervaloRefreshMin: number;
   backupAuto: boolean;
   taxaDeliveryPadrao?: number;
+  descontoMaximoDinheiroPct?: number;
   logoUrl?: string;
 }
 

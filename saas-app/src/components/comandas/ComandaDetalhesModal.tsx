@@ -21,7 +21,6 @@ export function ComandaDetalhesModal({ cm }: { cm: ComandasState }) {
     qtdAdd,
     setQtdAdd,
     unitAdd,
-    setUnitAdd,
     setItemEstornar,
     isDonoOuAdmin,
     produtosOrdenados,
@@ -272,37 +271,13 @@ export function ComandaDetalhesModal({ cm }: { cm: ComandasState }) {
                     </div>
 
                     <div>
-                      <label className="field-label">
-                        Valor Unitário (R$){' '}
-                        {!isDonoOuAdmin && (
-                          <span style={{ fontSize: 10.5, color: '#94a3b8', fontWeight: 400 }}>
-                            (🔒 fixo p/ vendedor)
-                          </span>
-                        )}
-                      </label>
-                      <input
-                        type="number"
-                        step="0.50"
-                        min="0"
+                      <label className="field-label">Valor Unitário (R$)</label>
+                      <div
                         className="field-input"
-                        value={unitAdd}
-                        readOnly={!isDonoOuAdmin}
-                        disabled={!isDonoOuAdmin}
-                        title={
-                          isDonoOuAdmin
-                            ? 'Permitido alterar o valor no momento de adicionar'
-                            : 'Apenas ADMIN e DONO podem alterar o valor unitário do produto'
-                        }
-                        style={
-                          !isDonoOuAdmin
-                            ? { opacity: 0.72, cursor: 'not-allowed', background: 'rgba(15, 23, 42, 0.85)' }
-                            : undefined
-                        }
-                        onChange={(e) => {
-                          if (!isDonoOuAdmin) return;
-                          setUnitAdd(e.target.value);
-                        }}
-                      />
+                        style={{ display: 'flex', alignItems: 'center', opacity: 0.8, background: 'rgba(15, 23, 42, 0.85)' }}
+                      >
+                        {formatarMoeda(Number(unitAdd) || 0)}
+                      </div>
                     </div>
                   </div>
 

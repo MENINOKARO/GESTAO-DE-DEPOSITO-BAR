@@ -18,7 +18,8 @@ import {
   notificarPlanilhaPosMutacao,
   getTenantSupabaseClient,
   formatarCodigoPedidoPadrao,
-  gerarProximoIdContasReceber
+  gerarProximoIdContasReceber,
+  carregarConfigsExtrasLocal
 } from './sharedRepoHelpers';
 import {
   registrarOuAcumularComissaoVendedor10
@@ -26,19 +27,26 @@ import {
 import {
   validarLimiteFiadoCliente
 } from './clientesEquipeRepo';
+import {
+  calcularDescontoDinheiro,
+  montarVendasComandaLiquidas
+} from '../../utils/descontoDinheiro';
 
 export async function receberEFecharComanda(
   sessao: SessaoAtiva,
   comanda: Comanda,
   formaPagamento: FormaPagamento,
   observacaoOutro?: string,
-  taxaServico10 = 0
+  taxaServico10 = 0,
+  descontoPct = 0
 ): Promise<{ ok: boolean; msg: string }> {
   const empId = sessao.unidadeAtivaId;
   const agora = new Date().toISOString();
   const baseReceber = comanda.saldo > 0 ? comanda.saldo : comanda.total;
+  const limiteDesconto = Number(carregarConfigsExtrasLocal(empId).descontoMaximoDinheiroPct) || 0;
+  const descRes = calcularDescontoDinheiro(baseReceber, formaPagamento, descontoPct, limiteDesconto);
   const taxa10 = Math.max(0, Number(taxaServico10) || 0);
-  const valorReceber = Number((baseReceber + taxa10).toFixed(2));
+  const valorReceber = Number((descRes.totalComDesconto + taxa10).toFixed(2));
   if (formaPagamento === 'Fiado' && valorReceber > 0) {
     const valLim = await validarLimiteFiadoCliente(sessao, comanda.cliente, valorReceber);
     if (!valLim.ok) return { ok: false, msg: valLim.msg || 'Limite de fiado excedido.' };
@@ -80,21 +88,17 @@ export async function receberEFecharComanda(
           itensCmd = (itensDb || []) as ComandaItem[];
         }
         if (itensCmd.length > 0) {
-          const rowsVendas = itensCmd.map((item) => ({
-            id: gerarId('VN'),
-            empresa_id: empId,
-            data_hora: agora,
-            produto_id: item.produto_id || null,
-            produto_nome: item.produto_nome,
-            quantidade: item.quantidade,
-            valor_unitario: item.preco_unitario,
-            valor_total: item.subtotal,
-            forma_pagamento: formaPagamento,
-            origem: 'Comanda' as const,
-            pedido_id: formatarCodigoPedidoPadrao('C', comanda.pedido),
-            cliente_nome: comanda.cliente,
-            vendedor: sessao.usuario.username
-          }));
+          const rowsVendas = montarVendasComandaLiquidas({
+            itens: itensCmd,
+            descontoValor: descRes.descontoValor,
+            empresaId: empId,
+            agora,
+            formaPagamento,
+            pedidoId: formatarCodigoPedidoPadrao('C', comanda.pedido),
+            clienteNome: comanda.cliente,
+            vendedor: sessao.usuario.username,
+            gerarIdFn: gerarId
+          }).map((r) => ({ ...r, produto_id: r.produto_id || null }));
           await client.from('vendas').insert(rowsVendas);
         }
       }
@@ -175,23 +179,18 @@ export async function receberEFecharComanda(
     (v) => v.empresa_id === empId && String(v.pedido_id || '') === String(cmd.pedido)
   );
   if (!jaTemVendaLocal && cmd.itens.length > 0) {
-    for (const item of cmd.itens) {
-      db.vendas.unshift({
-        id: gerarId('VN'),
-        empresa_id: empId,
-        data_hora: agora,
-        produto_id: item.produto_id || '',
-        produto_nome: item.produto_nome,
-        quantidade: item.quantidade,
-        valor_unitario: item.preco_unitario,
-        valor_total: item.subtotal,
-        forma_pagamento: formaPagamento,
-        origem: 'Comanda',
-        pedido_id: String(cmd.pedido),
-        cliente_nome: cmd.cliente,
-        vendedor: sessao.usuario.username
-      });
-    }
+    const rowsLocal = montarVendasComandaLiquidas({
+      itens: cmd.itens,
+      descontoValor: descRes.descontoValor,
+      empresaId: empId,
+      agora,
+      formaPagamento,
+      pedidoId: String(cmd.pedido),
+      clienteNome: cmd.cliente,
+      vendedor: sessao.usuario.username,
+      gerarIdFn: gerarId
+    });
+    rowsLocal.reverse().forEach((r) => db.vendas.unshift(r));
   }
 
   if (valorReceber > 0) {

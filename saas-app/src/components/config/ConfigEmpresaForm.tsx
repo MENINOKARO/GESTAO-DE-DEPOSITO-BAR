@@ -47,6 +47,9 @@ export function ConfigEmpresaForm({ cfg }: { cfg: ConfigTabState }) {
     empresaDirtyRef,
     taxaDeliveryPadrao,
     setTaxaDeliveryPadrao,
+    descontoMaximoDinheiroInput,
+    setDescontoMaximoDinheiroInput,
+    normalizarPercentualDescontoInput,
     logoUrl,
     setLogoUrl,
     configMasterPublica,
@@ -226,10 +229,10 @@ export function ConfigEmpresaForm({ cfg }: { cfg: ConfigTabState }) {
           </div>
         </div>
 
-        {/* 3. PIX & TAXA DELIVERY */}
+        {/* 3. PIX, DELIVERY & DESCONTO */}
         <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <h3 style={{ fontSize: 16, marginBottom: 4 }}>💠 PIX &amp; Taxa Delivery</h3>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+          <h3 style={{ fontSize: 16, marginBottom: 4 }}>💠 PIX, Delivery &amp; Desconto</h3>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
             <div>
               <label className="field-label">Chave PIX</label>
               <input className="field-input" value={chavePix} onChange={(e) => setChavePix(e.target.value)} />
@@ -251,13 +254,34 @@ export function ConfigEmpresaForm({ cfg }: { cfg: ConfigTabState }) {
                 onChange={(e) => setTaxaDeliveryPadrao(e.target.value)}
               />
               <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
-                Replicada no Delivery e informada pelo Robô.
+                Padrão R$ 5,00 (editável). Replicada no Delivery e no Robô.
+              </div>
+            </div>
+            <div>
+              <label className="field-label">Limite Desconto Dinheiro (%)</label>
+              <input
+                type="text"
+                inputMode="decimal"
+                className="field-input"
+                placeholder="Ex: 5%"
+                value={descontoMaximoDinheiroInput}
+                onChange={(e) => {
+                  empresaDirtyRef.current = true;
+                  setDescontoMaximoDinheiroInput(e.target.value.replace(/[^0-9.,%]/g, ''));
+                }}
+                onBlur={() => {
+                  const norm = normalizarPercentualDescontoInput(descontoMaximoDinheiroInput);
+                  setDescontoMaximoDinheiroInput(norm || '0%');
+                }}
+              />
+              <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
+                Teto p/ Gerente e Vendedor (somente em Dinheiro).
               </div>
             </div>
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
             <button type="submit" className="btn btn-sm btn-primary" disabled={busy}>
-              <Save size={14} /> Salvar PIX &amp; Taxa
+              <Save size={14} /> Salvar PIX, Delivery &amp; Desconto
             </button>
           </div>
         </div>
