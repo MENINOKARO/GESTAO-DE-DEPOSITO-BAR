@@ -1,4 +1,4 @@
-import { corsHeaders, type BotRuntimeContext, type BotSessionState, type UsuarioSistema } from './types.ts';
+import { corsHeaders, type BotRuntimeContext, type BotSessionState, type CartItemBot, type UsuarioSistema } from './types.ts';
 import { moeda, telefonesBrEquivalentes } from './webhookParsers.ts';
 import { dispararSyncPlanilhaBot, enviarRespostaTelegram } from './messagingClient.ts';
 
@@ -12,8 +12,8 @@ export async function processarFluxoPedidoBot(
   const texto = entrada.texto;
   const upper = texto.toUpperCase();
   const numRemetente = entrada.telefone.replace(/\D/g, '');
-
-    };
+  const ehComandoCardapio = texto === '/cardapio' || upper === 'CARDAPIO' || upper === 'CARDÁPIO';
+  const textoNorm = texto.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
     const montarCardapio = () => {
       if (catalogo.length === 0) return 'Nenhum produto cadastrado no momento.';

@@ -1,5 +1,5 @@
 import { corsHeaders, type BotRuntimeContext, type BotSessionState, type UsuarioSistema } from './types.ts';
-import { moeda } from './webhookParsers.ts';
+import { moeda as fmtMoeda } from './webhookParsers.ts';
 
 export async function tratarComandosAdminESistema(
   ctx: BotRuntimeContext,
@@ -101,7 +101,6 @@ export async function tratarComandosAdminESistema(
           `_Para testar o fluxo de cliente, digite /cardapio._`
       );
       return new Response(JSON.stringify({ ok: true }), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
-    }
   }
   return null;
 }
