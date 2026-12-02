@@ -183,7 +183,7 @@ export async function registrarOuAcumularTaxaEntregaMotoboy(
   if (client) {
     const { data } = await client
       .from('contas_a_pagar')
-      .select('*')
+      .select('id,empresa_id,descricao,categoria,fornecedor,valor,vencimento,status,data_pagamento,forma_pagamento')
       .eq('empresa_id', empId);
     const lista = (data || []) as ContaPagar[];
     const pendente = lista.find(

@@ -1,9 +1,17 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { corsHeaders, type BotRuntimeContext, type BotSessionState, type UsuarioSistema } from './types.ts';
 import { extrairTextoEvolution, extrairTextoTelegram, lerEstadoSessao, telefonesBrEquivalentes } from './webhookParsers.ts';
+import { parsearPayloadWebhookSeguro, sanitizarEntradaWebhook, verificarSecretWebhook } from './securityGuards.ts';
 import { criarRespondedores } from './messagingClient.ts';
 import { tratarComandosAdminESistema } from './adminCommands.ts';
 import { processarFluxoPedidoBot } from './orderStateMachine.ts';
+
+function jsonResponse(payload: unknown, status = 200): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+  });
+}
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
@@ -14,26 +22,31 @@ Deno.serve(async (req: Request) => {
     const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
     const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
     if (!supabaseUrl || !serviceRoleKey) {
-      return new Response(JSON.stringify({ ok: false, msg: 'Secrets do Supabase ausentes.' }), {
-        status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-      });
+      return jsonResponse({ ok: false, msg: 'Secrets do Supabase ausentes.' }, 500);
     }
 
     const urlObj = new URL(req.url);
     const canal = String(urlObj.searchParams.get('canal') || 'evolution').toLowerCase();
     const empresaId = String(urlObj.searchParams.get('empresa_id') || '').trim();
     if (!empresaId) {
-      return new Response(JSON.stringify({ ok: false, msg: 'empresa_id obrigatório na URL do webhook.' }), {
-        status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-      });
+      return jsonResponse({ ok: false, msg: 'empresa_id obrigatório na URL do webhook.' }, 400);
     }
 
-    const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-    const entrada = canal === 'telegram' ? extrairTextoTelegram(body) : extrairTextoEvolution(body);
+    const secretCheck = verificarSecretWebhook(req, canal);
+    if (!secretCheck.ok) {
+      return jsonResponse({ ok: false, msg: secretCheck.error }, secretCheck.status);
+    }
+
+    const payloadCheck = await parsearPayloadWebhookSeguro(req);
+    if (!payloadCheck.ok || !payloadCheck.body) {
+      return jsonResponse({ ok: false, msg: payloadCheck.error }, payloadCheck.status);
+    }
+
+    const body = payloadCheck.body;
+    const entradaBruta = canal === 'telegram' ? extrairTextoTelegram(body) : extrairTextoEvolution(body);
+    const entrada = entradaBruta ? sanitizarEntradaWebhook(entradaBruta) : null;
     if (!entrada || !entrada.texto) {
-      return new Response(JSON.stringify({ ok: true, ignored: true }), {
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-      });
+      return jsonResponse({ ok: true, ignored: true });
     }
 
     const admin = createClient(supabaseUrl, serviceRoleKey);
@@ -116,8 +129,7 @@ Deno.serve(async (req: Request) => {
     }
     return await processarFluxoPedidoBot(ctx, usuarioSistema, salvarEstado);
   } catch (err) {
-    return new Response(JSON.stringify({ ok: false, msg: String(err) }), {
-      status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-    });
+    console.error('[bot-pedidos] Erro inesperado no webhook:', err);
+    return jsonResponse({ ok: false, msg: String(err) }, 500);
   }
 });

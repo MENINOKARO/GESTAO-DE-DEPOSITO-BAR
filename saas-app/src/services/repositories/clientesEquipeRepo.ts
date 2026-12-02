@@ -44,8 +44,14 @@ export async function validarLimiteFiadoCliente(
   const client = getTenantSupabaseClient(sessao);
   if (client) {
     const [cliRes, recRes] = await Promise.all([
-      client.from('clientes').select('*').eq('empresa_id', empId),
-      client.from('contas_a_receber').select('*').eq('empresa_id', empId)
+      client
+        .from('clientes')
+        .select('id,empresa_id,nome,telefone,endereco,limite_fiado,saldo_devedor,status,observacao')
+        .eq('empresa_id', empId),
+      client
+        .from('contas_a_receber')
+        .select('id,empresa_id,data,cliente,descricao,valor,status,data_pagamento,forma_pagamento,comanda_origem')
+        .eq('empresa_id', empId)
     ]);
     clientesLista = (cliRes.data || []) as Cliente[];
     contasReceberLista = (recRes.data || []) as ContaReceber[];

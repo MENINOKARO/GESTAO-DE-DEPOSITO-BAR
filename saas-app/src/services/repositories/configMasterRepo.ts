@@ -110,8 +110,14 @@ export async function obterDadosMasterSaasAdmin(sessao: SessaoAtiva): Promise<Ma
   const client = getTenantSupabaseClient(sessao);
   if (client) {
     const [empRes, usrRes, sesRes, cfg, comprovantes, faturas] = await Promise.all([
-      client.from('empresas').select('*').order('created_at', { ascending: true }),
-      client.from('usuarios').select('*').order('nome', { ascending: true }),
+      client
+        .from('empresas')
+        .select('id,grupo_id,matriz_id,tipo,nome,dono_nome,cnpj,telefone,cidade,chave_pix,drive_folder_id,planilha_espelho_id,telegram_bot_token,telegram_chat_id,plano,status_assinatura,valido_ate,setup_concluido,created_at,updated_at')
+        .order('created_at', { ascending: true }),
+      client
+        .from('usuarios')
+        .select('id,empresa_id,grupo_id,username,nome,email,perfil,ativo,telegram_chat_id,codigo_pareamento_telegram,ultimo_acesso,created_at')
+        .order('nome', { ascending: true }),
       client.from('sessoes').select('usuario_id,expires_at').gt('expires_at', new Date().toISOString()),
       lerChaveConfigSaas<ConfigMasterSaas>(client, 'SAAS_MASTER_CONFIG', MASTER_SAAS_CFG_KEY, DEFAULT_CONFIG_MASTER_SAAS),
       lerChaveConfigSaas<ComprovantePagamentoSaas[]>(client, 'SAAS_MASTER_COMPROVANTES', MASTER_SAAS_COMPROVANTES_KEY, []),

@@ -74,7 +74,7 @@ export async function receberEFecharComanda(
         if (itensCmd.length === 0) {
           const { data: itensDb } = await client
             .from('comanda_itens')
-            .select('*')
+            .select('id,comanda_id,produto_id,produto_nome,quantidade,preco_unitario,subtotal,hora')
             .eq('empresa_id', empId)
             .eq('comanda_id', comanda.id);
           itensCmd = (itensDb || []) as ComandaItem[];
@@ -329,7 +329,7 @@ export async function registrarPagamentoParcialComanda(
           if (itensCmd.length === 0) {
             const { data: itensDb } = await clientParc
               .from('comanda_itens')
-              .select('*')
+              .select('id,comanda_id,produto_id,produto_nome,quantidade,preco_unitario,subtotal,hora')
               .eq('empresa_id', empId)
               .eq('comanda_id', comanda.id);
             itensCmd = (itensDb || []) as ComandaItem[];

@@ -344,7 +344,7 @@ export async function adicionarItemComanda(
 
     const { data: cmdRow, error: errCmd } = await client
       .from('comandas')
-      .select('*')
+      .select('id,empresa_id,pedido,cliente,status,data_abertura,data_fechamento,total,pago,saldo,operador')
       .eq('id', comandaId)
       .eq('empresa_id', empId)
       .single();

@@ -17,5 +17,9 @@
     "noFallthroughCasesInSwitch": true,
     "types": ["vite/client"]
   },
-  "include": ["src"]
+  "include": ["src"],
+  "exclude": [
+    "src/services/__tests__/botWebhookParsers.test.ts",
+    "src/services/__tests__/securityGuards.test.ts"
+  ]
 }

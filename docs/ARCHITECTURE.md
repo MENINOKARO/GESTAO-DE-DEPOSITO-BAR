@@ -16,9 +16,10 @@ O **MK Gestão de Negócios 360°** é um sistema SaaS multi-empresa (Matriz e F
 - **Integrações Externas:** Evolution API (WhatsApp), Telegram Bot API e Google Drive / Google Sheets via Google Apps Script (`supabase_client.gs` e `planilha-conector/`).
 
 ### Papel dos Diretórios Principais
-- `saas-app/`: Aplicação principal (frontend React, Electron, Capacitor Android/iOS, serviços de dados e Edge Functions/migrations Supabase).
+- `saas-app/`: Aplicação principal (frontend React, Electron, Capacitor Android/iOS, serviços de dados, testes Vitest e Edge Functions/migrations Supabase).
+- `saas-app/scripts/`: Scripts de governança, segurança, ícones e release unificado (`check-constitution.mjs`, `check-sql-contract.mjs`, `check-security.mjs`, `release-all.mjs`, `generate-icons.mjs`).
 - `planilha-conector/`: Conector leve (`conector_planilha_cliente.gs`) para sincronização espelho na planilha do cliente via Edge Function `sync-planilha`.
-- `.github/workflows/`: Workflows de CI/CD (ex.: build iOS `.ipa` em macOS).
+- `.github/workflows/`: Workflows de CI/CD — verificação contínua (`ci.yml` em push/PR para `main`) e build iOS `.ipa` em macOS (`build-ios-ipa.yml`).
 - Raiz (`supabase_client.gs`, `appsscript.json`, `supabase_schema.sql`): Ponte ativa de sincronização bidirecional (`SYNC_SUPABASE_TO_SHEET`) entre Supabase, Edge Functions e Google Sheets.
 - `_legado_apps_script/`: Arquivos monolíticos legados do Apps Script (`.gs` e `.html` antigos) isolados e ignorados via `.geminiignore` e `.claspignore`.
 
@@ -58,7 +59,9 @@ flowchart LR
 ### Autenticação, Validação de Sessão e RLS
 - O banco valida requisições autenticadas por meio de funções server-side (`public.current_session()`, `public.current_empresa_id()`, `public.current_grupo_id()`, `public.usuario_pode_acessar_empresa(empresa_id)`), lendo os headers `x-session-token` e `x-empresa-id`.
 - As tabelas operacionais (`produtos`, `clientes`, `caixa`, `vendas`, `comandas`, `comanda_itens`, `delivery`, `delivery_itens`, `contas_a_pagar`, `contas_a_receber`, `compras`, `auditoria_logs`, `arquivos_sync`) possuem Row Level Security (RLS) isolando registros por `empresa_id`.
+- A migration `saas-app/supabase/migrations/20261202_security_rls_hardening.sql` reforça de forma idempotente `ENABLE ROW LEVEL SECURITY` em todas as 17 tabelas do `schema_saas_v2.sql` (além de `public.config`), cria o índice `idx_sessoes_expires` em `public.sessoes(expires_at)` e adiciona as RPCs `revogar_sessao_usuario` e `validar_sessao_ativa`.
 - A tabela `public.config` (pares `chave`/`valor`) utiliza a migration incremental `saas-app/supabase/migrations/20261201_config_rls_multi_tenant.sql`, que restringe acesso por sufixo `_<EMPRESA_ID>`, chaves públicas permitidas (`SAAS_MASTER_CONFIG`), `DELIVERY_ORIGEM_<id>` validado contra `public.delivery` da empresa ativa e acesso administrativo para `ADMIN`.
+- Na Edge Function `bot-pedidos`, o módulo `securityGuards.ts` aplica validação de segredo de webhook (`verificarSecretWebhook`), parsing seguro com limite de 512 KB (`MAX_WEBHOOK_BYTES`) e sanitização de textos e nomes.
 
 ---
 
@@ -106,21 +109,39 @@ flowchart LR
 
 ---
 
-## 5. Dívida Técnica, Riscos Mapeados e Plano de Evolução (Roadmap)
+## 5. Governança, Qualidade, Testes e CI/CD
+
+Camadas automatizadas adicionadas para garantir aderência às regras do `AGENTS.md`, segurança multi-tenant e consistência entre Web, Windows, Android, Supabase e Drive:
+
+- **Guardrails de Constituição e Segurança (`saas-app/scripts/`):**
+  - `check-constitution.mjs`: verifica ausência de `select('*')` em `src/services/`, bloqueia `catch` vazios em `src/` e `supabase/functions/`, audita o limite de 400 linhas em `src/services/repositories/`, `src/hooks/` e `supabase/functions/bot-pedidos/` (com allowlist legado) e detecta ciclos de importação em `src/services/`.
+  - `check-sql-contract.mjs`: extrai tabelas e colunas de `supabase_schema.sql`, `saas-app/supabase/schema_saas_v2.sql` e `saas-app/supabase/migrations/*.sql` e valida queries `.from().select()` em `src/services/repositories/`.
+  - `check-security.mjs`: audita exposição de segredos (`service_role`, `sb_secret_`, JWTs) em `src/`, `electron/` e `capacitor.config.ts`, valida `allowMixedContent` fora de produção e confirma `ENABLE ROW LEVEL SECURITY` em todas as tabelas do `schema_saas_v2.sql`.
+  - `release-all.mjs`: executa o portão completo e orquestra empacotamento (`--verify-only`, `--win`, `--android`, `--all`), limpando `desktop.ini` no Windows antes do sync Capacitor/Gradle e exibindo hashes SHA-256 dos artefatos.
+- **ESLint e Typecheck (`saas-app/eslint.config.mjs`):**
+  - Flat config compatível com TypeScript 5.7 e React 18 (`react-hooks/rules-of-hooks`, `no-empty`, `@typescript-eslint/no-unused-vars`, `@typescript-eslint/no-explicit-any`), executado via `npm run lint`.
+- **Testes Automatizados (`saas-app/vitest.config.ts` e `src/services/__tests__/`):**
+  - Suíte Vitest cobrindo autenticação (`authRepo.test.ts`), financeiro (`financeiroRepo.test.ts`), observabilidade (`loggerService.test.ts`), parsers e guardas do bot (`botWebhookParsers.test.ts`, `securityGuards.test.ts`) e contrato multiplataforma (`multiplatformContract.test.ts`), executada via `npm test`.
+- **Pipeline CI (`.github/workflows/ci.yml`) & Portão `verify:all`:**
+  - Acionado em `push` e `pull_request` na branch `main` (Node 20, `working-directory: saas-app`), executando `npm ci`, `npm run check:constitution`, `npm run check:security`, `npm run lint`, `npm test` e `npm run build` — mesmo fluxo consolidado localmente em `npm run verify:all`.
+
+---
+
+## 6. Dívida Técnica, Riscos Mapeados e Plano de Evolução (Roadmap)
 
 ### Melhorias Críticas Já Aplicadas
-- **Segurança & Auth:** remoção do fallback hardcoded `'admin123'` em `autenticacao_usuarios.gs` e `authRepo.ts`, filtro explícito por `chave`/tenant na leitura de `public.config` em `obterSnapshotUnidade()`, migration `20261201_config_rls_multi_tenant.sql`, migration `20261202_auth_bcrypt_pgcrypto.sql` (hash bcrypt via `pgcrypto` com RPCs `autenticar_usuario` e `definir_senha_usuario` e upgrade transparente de SHA-256 legado) e `allowMixedContent` desativado em produção no `saas-app/capacitor.config.ts`.
-- **Performance:** substituição de `select('*')` por colunas explícitas em `obterSnapshotUnidade()`, janela de 7 dias para `comandas`/`delivery` fechados (com carga sob demanda em `RelatoriosTab.tsx`) e atualização incremental via `atualizarFatiaSnapshot` no `App.tsx`.
-- **Modularização & Observabilidade:** fatiamento do antigo `dataRepository.ts` (~7.765 linhas) em repositórios modulares sob `saas-app/src/services/repositories/`, modularização dos 7 maiores módulos do frontend (`AdminMasterTab`, `FinanceiroTab`, `EstoqueTab`, `CentralOperacionalTab`, `ComandasTab`, `DeliveryTab`, `ConfigTab`) com hooks em `src/hooks/` e subcomponentes <= 460 linhas, modularização da Edge Function `bot-pedidos/` (`types.ts`, `webhookParsers.ts`, `messagingClient.ts`, `adminCommands.ts`, `orderStateMachine.ts`, `index.ts` com 124 linhas), criação de `loggerService.ts` + `DiagnosticoLogsPanel.tsx` e substituição de blocos `catch {}` silenciosos por `registrarErroOperacional`.
+- **Segurança & Auth:** remoção do fallback hardcoded `'admin123'` em `autenticacao_usuarios.gs` e `authRepo.ts`, filtro explícito por `chave`/tenant na leitura de `public.config` em `obterSnapshotUnidade()`, migrations `20261201_config_rls_multi_tenant.sql`, `20261202_auth_bcrypt_pgcrypto.sql` (hash bcrypt via `pgcrypto` com RPCs `autenticar_usuario` e `definir_senha_usuario` e upgrade transparente de SHA-256 legado) e `20261202_security_rls_hardening.sql` (RLS reforçado, índice de sessões e RPCs `revogar_sessao_usuario`/`validar_sessao_ativa`), `securityGuards.ts` na Edge Function `bot-pedidos/` e `allowMixedContent` desativado em produção no `saas-app/capacitor.config.ts`.
+- **Performance:** substituição de `select('*')` por colunas explícitas em `obterSnapshotUnidade()` e nos repositórios, janela de 7 dias para `comandas`/`delivery` fechados (com carga sob demanda em `RelatoriosTab.tsx`) e atualização incremental via `atualizarFatiaSnapshot` no `App.tsx`.
+- **Modularização & Observabilidade:** fatiamento do antigo `dataRepository.ts` (~7.765 linhas) em repositórios modulares sob `saas-app/src/services/repositories/`, modularização dos 7 maiores módulos do frontend (`AdminMasterTab`, `FinanceiroTab`, `EstoqueTab`, `CentralOperacionalTab`, `ComandasTab`, `DeliveryTab`, `ConfigTab`) com hooks em `src/hooks/` e subcomponentes <= 460 linhas, modularização da Edge Function `bot-pedidos/` (`types.ts`, `webhookParsers.ts`, `messagingClient.ts`, `adminCommands.ts`, `orderStateMachine.ts`, `securityGuards.ts`, `index.ts`), criação de `loggerService.ts` + `DiagnosticoLogsPanel.tsx` e substituição de blocos `catch {}` silenciosos por `registrarErroOperacional`.
 - **Code-Splitting (Vite):** `React.lazy` + `Suspense` em `App.tsx` e `manualChunks` (`vendor-react`, `vendor-supabase`, `vendor-pdf`) em `vite.config.ts`, reduzindo o bundle principal inicial de ~1,49 MB para ~425 kB (~115 kB gzip).
-- **Governança & Legado:** criação de `AGENTS.md` com as 6 regras oficiais do projeto e isolamento dos scripts `.gs`/`.html` obsoletos em `_legado_apps_script/` (com `.geminiignore` e `.claspignore`).
+- **Governança, Testes & CI/CD:** criação de `AGENTS.md` (regras 1–7), isolamento dos scripts `.gs`/`.html` obsoletos em `_legado_apps_script/` (com `.geminiignore` e `.claspignore`), scripts de guardrail (`check-constitution.mjs`, `check-sql-contract.mjs`, `check-security.mjs`, `release-all.mjs`), ESLint (`eslint.config.mjs`), Vitest (`vitest.config.ts`, `src/services/__tests__/`) e pipeline `.github/workflows/ci.yml`.
 
 ### Dívida Técnica Remanescente (Roadmap)
 1. **Modularização Incremental (`Baixa`):** fatiar futuramente `PdvTab.tsx` (933 linhas), `EquipeTab.tsx` (736 linhas), `ClientesTab.tsx` (640 linhas) e `orderStateMachine.ts` (871 linhas) quando receberem novas features.
 
 ---
 
-## 6. Regras de Ouro para Desenvolvimento Futuro
+## 7. Regras de Ouro para Desenvolvimento Futuro
 
 Checklist obrigatório antes de alterar ou adicionar qualquer funcionalidade (alinhado ao `AGENTS.md`):
 1. **Isolamento Multi-Tenant:** toda query no Supabase deve filtrar explicitamente por `empresa_id` (ou `chave` vinculada ao tenant em `public.config`) e listar apenas as colunas necessárias — proibido `select('*')` sem limite.
@@ -129,3 +150,4 @@ Checklist obrigatório antes de alterar ou adicionar qualquer funcionalidade (al
 4. **Compatibilidade Multiplataforma:** toda alteração em `saas-app/src/services/` deve funcionar em **Web**, **Electron (Windows)** e **Capacitor (Android/iOS)** com fallback seguro.
 5. **Observabilidade de Erros:** nunca deixar `catch {}` vazio; registrar o erro no console ou logger operacional.
 6. **Atualização Documental:** atualizar este `docs/ARCHITECTURE.md` sempre que novas rotas, módulos, integrações, Edge Functions ou tabelas forem adicionados.
+7. **Portão de Qualidade (`verify:all`):** rodar `npm run verify:all` (`check:constitution`, `check:security`, `lint`, `test`, `build`) em `saas-app/` antes de finalizar qualquer alteração ou gerar instaladores via `release-all.mjs`.

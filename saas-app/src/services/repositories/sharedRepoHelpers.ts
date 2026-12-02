@@ -463,6 +463,7 @@ export async function higienizarIdsUsuariosGenericos(
     for (const [antigoId, novoId] of mapaId.entries()) {
       const { data: rowOrig } = await client
         .from('usuarios')
+        // allow-select-star: migração de ID de usuário exige cópia integral da linha (incluindo senha_hash)
         .select('*')
         .eq('id', antigoId)
         .eq('empresa_id', empId)
