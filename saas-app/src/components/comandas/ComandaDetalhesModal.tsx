@@ -20,7 +20,6 @@ export function ComandaDetalhesModal({ cm }: { cm: ComandasState }) {
     prodAddId,
     qtdAdd,
     setQtdAdd,
-    unitAdd,
     setItemEstornar,
     isDonoOuAdmin,
     produtosOrdenados,
@@ -241,43 +240,31 @@ export function ComandaDetalhesModal({ cm }: { cm: ComandasState }) {
                     </select>
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                    <div>
-                      <label className="field-label">Quantidade</label>
-                      <div style={{ display: 'flex', gap: 4 }}>
-                        <button
-                          type="button"
-                          className="btn btn-xs"
-                          onClick={() => setQtdAdd((q) => Math.max(1, q - 1))}
-                        >
-                          <Minus size={12} />
-                        </button>
-                        <input
-                          type="number"
-                          min="1"
-                          className="field-input"
-                          style={{ textAlign: 'center' }}
-                          value={qtdAdd}
-                          onChange={(e) => setQtdAdd(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                        />
-                        <button
-                          type="button"
-                          className="btn btn-xs"
-                          onClick={() => setQtdAdd((q) => q + 1)}
-                        >
-                          <Plus size={12} />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="field-label">Valor Unitário (R$)</label>
-                      <div
-                        className="field-input"
-                        style={{ display: 'flex', alignItems: 'center', opacity: 0.8, background: 'rgba(15, 23, 42, 0.85)' }}
+                  <div>
+                    <label className="field-label">Quantidade</label>
+                    <div style={{ display: 'flex', gap: 4, maxWidth: 220 }}>
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        onClick={() => setQtdAdd((q) => Math.max(1, q - 1))}
                       >
-                        {formatarMoeda(Number(unitAdd) || 0)}
-                      </div>
+                        <Minus size={12} />
+                      </button>
+                      <input
+                        type="number"
+                        min="1"
+                        className="field-input"
+                        style={{ textAlign: 'center' }}
+                        value={qtdAdd}
+                        onChange={(e) => setQtdAdd(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                      />
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        onClick={() => setQtdAdd((q) => q + 1)}
+                      >
+                        <Plus size={12} />
+                      </button>
                     </div>
                   </div>
 

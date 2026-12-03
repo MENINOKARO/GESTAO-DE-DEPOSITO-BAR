@@ -2,7 +2,6 @@ import {
   Copy,
   Database,
   ExternalLink,
-  FolderPlus,
   MessageCircle,
   QrCode,
   RefreshCw,
@@ -33,8 +32,6 @@ export function ConfigIntegracoesBotDrive({ cfg }: { cfg: ConfigTabState }) {
     setSupaKey,
     qrTelegramDataUrl,
     linkBotTelegram,
-    googleClientId,
-    setGoogleClientId,
     evoUrl,
     setEvoUrl,
     evoInstance,
@@ -49,7 +46,6 @@ export function ConfigIntegracoesBotDrive({ cfg }: { cfg: ConfigTabState }) {
     handleAtivarBotPedidosTelegram,
     handleGerarQrTelegram,
     handleDetectarChatId,
-    handleConectarGoogleDriveDireto,
     handleSalvarEmpresa,
     handleSincronizarBridgeAgora,
     handleTestarTelegram,
@@ -218,19 +214,7 @@ export function ConfigIntegracoesBotDrive({ cfg }: { cfg: ConfigTabState }) {
         <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
             <h3 style={{ fontSize: 16, color: '#a7f3d0' }}>📊 Google Drive &amp; Planilha Espelho</h3>
-            <button type="button" className="btn btn-xs btn-success" disabled={busy} onClick={() => void handleConectarGoogleDriveDireto()}>
-              <FolderPlus size={13} /> Conectar Google e Criar Pasta/Planilha
-            </button>
           </div>
-          {!import.meta.env.VITE_GOOGLE_CLIENT_ID && (
-            <input
-              className="field-input"
-              style={{ fontSize: 12 }}
-              placeholder="Google OAuth Client ID (se não configurado no .env)"
-              value={googleClientId}
-              onChange={(e) => setGoogleClientId(e.target.value)}
-            />
-          )}
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <label className="field-label">URL da Pasta Google Drive (DRIVE_URL)</label>
