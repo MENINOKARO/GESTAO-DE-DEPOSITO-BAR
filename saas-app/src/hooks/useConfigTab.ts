@@ -68,7 +68,7 @@ export function useConfigTab({
   );
   const [backupAuto, setBackupAuto] = useState(Boolean(extras?.backupAuto));
   const [taxaDeliveryPadrao, setTaxaDeliveryPadrao] = useState(
-    String(extras?.taxaDeliveryPadrao ?? 5)
+    Number(extras?.taxaDeliveryPadrao ?? 5).toFixed(2)
   );
   const [descontoMaximoDinheiroInput, setDescontoMaximoDinheiroInput] = useState(() =>
     extras?.descontoMaximoDinheiroPct ? `${extras.descontoMaximoDinheiroPct}%` : '0%'
@@ -97,7 +97,7 @@ export function useConfigTab({
       setAutoRefresh(Boolean(extras?.autoRefresh));
       setIntervaloRefreshMin(String(extras?.intervaloRefreshMin || 5));
       setBackupAuto(Boolean(extras?.backupAuto));
-      setTaxaDeliveryPadrao(String(extras?.taxaDeliveryPadrao ?? 5));
+      setTaxaDeliveryPadrao(Number(extras?.taxaDeliveryPadrao ?? 5).toFixed(2));
       setDescontoMaximoDinheiroInput(
         extras?.descontoMaximoDinheiroPct ? `${extras.descontoMaximoDinheiroPct}%` : '0%'
       );

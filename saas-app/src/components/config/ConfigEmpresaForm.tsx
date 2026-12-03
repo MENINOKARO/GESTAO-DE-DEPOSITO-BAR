@@ -25,7 +25,6 @@ export function ConfigEmpresaForm({ cfg }: { cfg: ConfigTabState }) {
     onAtualizarDados,
     emp,
     isAdmin,
-    isDonoOuAdmin,
     nome,
     setNome,
     donoNome,
@@ -244,15 +243,21 @@ export function ConfigEmpresaForm({ cfg }: { cfg: ConfigTabState }) {
             </div>
             <div>
               <label className="field-label">Taxa Delivery Padrão (R$)</label>
-              <input
-                type="number"
-                step="0.50"
-                min="0"
-                className="field-input"
-                placeholder="Ex: 5.00"
-                value={taxaDeliveryPadrao}
-                onChange={(e) => setTaxaDeliveryPadrao(e.target.value)}
-              />
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span style={{ fontSize: 13, fontWeight: 700, color: '#34d399' }}>R$</span>
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  className="field-input"
+                  placeholder="5,00"
+                  value={taxaDeliveryPadrao.replace('.', ',')}
+                  onChange={(e) => setTaxaDeliveryPadrao(e.target.value.replace(/[^0-9.,]/g, ''))}
+                  onBlur={() => {
+                    const num = Math.max(0, parseFloat(taxaDeliveryPadrao.replace(',', '.')) || 0);
+                    setTaxaDeliveryPadrao(num.toFixed(2));
+                  }}
+                />
+              </div>
               <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>
                 Padrão R$ 5,00 (editável). Replicada no Delivery e no Robô.
               </div>
@@ -290,8 +295,8 @@ export function ConfigEmpresaForm({ cfg }: { cfg: ConfigTabState }) {
   <button type="submit" className="btn btn-primary" disabled={busy}><Save size={15} /> {busy ? 'Salvando...' : 'Salvar Dados da Empresa'}</button>
 </div>
 </form>
-      {/* 3. EXPANSÃO DE REDE: NOVA FILIAL / NOVA EMPRESA */}
-      {isDonoOuAdmin && (
+      {/* 3. EXPANSÃO DE REDE: NOVA FILIAL / NOVA EMPRESA (EXCLUSIVO ADMIN) */}
+      {isAdmin && (
         <div className="panel-card">
           <h3 style={{ fontSize: 16, marginBottom: 8, display: 'flex', alignItems: 'center', gap: 8 }}>
             <Building size={16} color="#c4b5fd" />

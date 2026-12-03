@@ -1,5 +1,57 @@
 const { app, BrowserWindow, shell } = require('electron');
 const path = require('path');
+const http = require('http');
+const fs = require('fs');
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+  '.webmanifest': 'application/manifest+json'
+};
+
+let staticServer = null;
+
+function iniciarServidorLocalDist(distDir) {
+  return new Promise((resolve) => {
+    const server = http.createServer((req, res) => {
+      try {
+        const reqPath = decodeURIComponent((req.url || '/').split('?')[0]);
+        const safeRel = reqPath === '/' ? 'index.html' : reqPath.replace(/^\/+/, '');
+        let filePath = path.join(distDir, safeRel);
+        if (!filePath.startsWith(distDir) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+          filePath = path.join(distDir, 'index.html');
+        }
+        const ext = path.extname(filePath).toLowerCase();
+        res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+        fs.createReadStream(filePath).pipe(res);
+      } catch (err) {
+        console.error('[electron-static] erro:', err);
+        res.writeHead(500);
+        res.end('Internal error');
+      }
+    });
+    server.on('error', () => {
+      const fallback = http.createServer(server.listeners('request')[0]);
+      fallback.listen(0, '127.0.0.1', () => {
+        const addr = fallback.address();
+        staticServer = fallback;
+        resolve(addr && typeof addr === 'object' ? `http://localhost:${addr.port}` : null);
+      });
+      fallback.on('error', () => resolve(null));
+    });
+    server.listen(41790, '127.0.0.1', () => {
+      staticServer = server;
+      resolve('http://localhost:41790');
+    });
+  });
+}
 
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -26,7 +78,14 @@ function createWindow() {
   });
 
   mainWindow.maximize();
-  mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
+  const distDir = path.join(__dirname, '../dist');
+  iniciarServidorLocalDist(distDir).then((localUrl) => {
+    if (localUrl && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.loadURL(localUrl);
+    } else if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.loadFile(path.join(distDir, 'index.html'));
+    }
+  });
 
   // Permitir Web Serial (Porta COM) e Web Bluetooth para impressoras térmicas no app Windows (.exe)
   const ses = mainWindow.webContents.session;
@@ -82,6 +141,9 @@ function createWindow() {
   });
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (url.includes('accounts.google.com') || url.startsWith('http://localhost:')) {
+      return { action: 'allow' };
+    }
     if (url.startsWith('http://') || url.startsWith('https://')) {
       shell.openExternal(url);
       return { action: 'deny' };
@@ -109,5 +171,12 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', () => {
+  if (staticServer) {
+    try {
+      staticServer.close();
+    } catch (err) {
+      console.error('[electron-static] erro ao fechar servidor:', err);
+    }
+  }
   if (process.platform !== 'darwin') app.quit();
 });

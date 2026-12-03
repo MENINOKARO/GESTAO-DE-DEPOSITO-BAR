@@ -35,6 +35,7 @@ export async function salvarConfiguracoesEmpresa(
   const client = getTenantSupabaseClient(sessao);
   if (client) {
     const planilhaMatch = extras?.spreadsheetUrl?.match(/\/d\/([a-zA-Z0-9-_]+)/);
+    const driveMatch = extras?.driveUrl?.match(/\/folders\/([a-zA-Z0-9-_]+)/);
     const patchEmp: Record<string, unknown> = {
       nome: dados.nome,
       dono_nome: dados.dono_nome,
@@ -46,8 +47,19 @@ export async function salvarConfiguracoesEmpresa(
       telegram_chat_id: dados.telegram_chat_id,
       updated_at: new Date().toISOString()
     };
-    if (planilhaMatch?.[1]) {
-      patchEmp.planilha_espelho_id = planilhaMatch[1];
+    if (extras?.spreadsheetUrl !== undefined) {
+      if (!extras.spreadsheetUrl.trim()) {
+        patchEmp.planilha_espelho_id = '';
+      } else if (planilhaMatch?.[1]) {
+        patchEmp.planilha_espelho_id = planilhaMatch[1];
+      }
+    }
+    if (extras?.driveUrl !== undefined) {
+      if (!extras.driveUrl.trim()) {
+        patchEmp.drive_folder_id = '';
+      } else if (driveMatch?.[1]) {
+        patchEmp.drive_folder_id = driveMatch[1];
+      }
     }
 
     const { error } = await client
