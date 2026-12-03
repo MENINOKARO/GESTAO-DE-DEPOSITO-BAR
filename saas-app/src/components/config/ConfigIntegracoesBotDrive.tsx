@@ -20,6 +20,7 @@ export function ConfigIntegracoesBotDrive({ cfg }: { cfg: ConfigTabState }) {
     telegramChatId,
     setTelegramChatId,
     telegramDirtyRef,
+    empresaDirtyRef,
     driveUrl,
     setDriveUrl,
     spreadsheetUrl,
@@ -248,7 +249,10 @@ export function ConfigIntegracoesBotDrive({ cfg }: { cfg: ConfigTabState }) {
               className="field-input"
               placeholder="https://drive.google.com/drive/folders/..."
               value={driveUrl}
-              onChange={(e) => setDriveUrl(e.target.value)}
+              onChange={(e) => {
+                empresaDirtyRef.current = true;
+                setDriveUrl(e.target.value);
+              }}
             />
           </div>
 
@@ -284,7 +288,10 @@ export function ConfigIntegracoesBotDrive({ cfg }: { cfg: ConfigTabState }) {
               className="field-input"
               placeholder="https://docs.google.com/spreadsheets/d/..."
               value={spreadsheetUrl}
-              onChange={(e) => setSpreadsheetUrl(e.target.value)}
+              onChange={(e) => {
+                empresaDirtyRef.current = true;
+                setSpreadsheetUrl(e.target.value);
+              }}
             />
           </div>
 

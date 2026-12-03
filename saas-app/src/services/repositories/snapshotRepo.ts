@@ -431,17 +431,24 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
     const spreadsheetDeEmpresaId = empresaBase.planilha_espelho_id
       ? `https://docs.google.com/spreadsheets/d/${empresaBase.planilha_espelho_id}/edit`
       : '';
+    const driveLimpoExplicitamente =
+      empresaBase.drive_folder_id === '' && !extrasLocal.driveUrl;
+    const spreadsheetLimpoExplicitamente =
+      empresaBase.planilha_espelho_id === '' && !extrasLocal.spreadsheetUrl;
     const configsExtras: ConfigsSistemaExtras = {
       permitirEstoqueNegativo:
         ehMatriz && cfgMap.PERMITIR_ESTOQUE_NEGATIVO !== undefined
           ? cfgMap.PERMITIR_ESTOQUE_NEGATIVO.toUpperCase() === 'SIM'
           : extrasLocal.permitirEstoqueNegativo,
-      driveUrl: extrasLocal.driveUrl || (ehMatriz && cfgMap.DRIVE_URL) || '',
-      spreadsheetUrl:
-        extrasLocal.spreadsheetUrl ||
-        (ehMatriz && cfgMap.SPREADSHEET_URL) ||
-        spreadsheetDeEmpresaId ||
-        '',
+      driveUrl: driveLimpoExplicitamente
+        ? ''
+        : extrasLocal.driveUrl || (ehMatriz && cfgMap.DRIVE_URL) || '',
+      spreadsheetUrl: spreadsheetLimpoExplicitamente
+        ? ''
+        : extrasLocal.spreadsheetUrl ||
+          spreadsheetDeEmpresaId ||
+          (ehMatriz && cfgMap.SPREADSHEET_URL) ||
+          '',
       webappUrl:
         extrasLocal.webappUrl ||
         (ehMatriz && cfgMap.WEBAPP_URL) ||
