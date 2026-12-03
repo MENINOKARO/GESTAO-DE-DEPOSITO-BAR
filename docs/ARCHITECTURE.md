@@ -90,7 +90,7 @@ flowchart LR
 | `DashboardTab.tsx` | Panorama 360° com KPIs financeiros, recebimentos por forma de pagamento, demonstrativo por modo de venda, alertas de validade e fechamento fiscal. |
 | `AdminMasterTab.tsx` + `admin-master/*` | Orquestrador + hook `useAdminMaster` e subcomponentes (`MasterResumoKpis`, `EmpresasLicencasTable`, `FaturasComprovantesModal`, `SuporteRemotoPanel`, `PerfilConfigSaasPanel`, `AdminCadastrosModals`). |
 | `PagamentoAssinaturaCard.tsx` | Fluxo de pagamento e envio de comprovante de assinatura SaaS. |
-| `ClienteQuickModal.tsx` / `PixPaymentBox.tsx` / `NumberStepper.tsx` / `BoasVindasOnboarding.tsx` | Modais e widgets reutilizáveis de apoio operacional. |
+| `ClienteQuickModal.tsx` / `PixPaymentBox.tsx` / `NumberStepper.tsx` / `BoasVindasOnboarding.tsx` / `common/DescontoDinheiroBox.tsx` | Modais e widgets reutilizáveis de apoio operacional, incluindo desconto em dinheiro (%) com teto configurável (`utils/descontoDinheiro.ts`) e contabilização líquida em PDV, Comandas e Delivery. |
 
 ### Serviços (`src/services/`)
 
@@ -121,7 +121,7 @@ Camadas automatizadas adicionadas para garantir aderência às regras do `AGENTS
 - **ESLint e Typecheck (`saas-app/eslint.config.mjs`):**
   - Flat config compatível com TypeScript 5.7 e React 18 (`react-hooks/rules-of-hooks`, `no-empty`, `@typescript-eslint/no-unused-vars`, `@typescript-eslint/no-explicit-any`), executado via `npm run lint`.
 - **Testes Automatizados (`saas-app/vitest.config.ts` e `src/services/__tests__/`):**
-  - Suíte Vitest cobrindo autenticação (`authRepo.test.ts`), financeiro (`financeiroRepo.test.ts`), observabilidade (`loggerService.test.ts`), parsers e guardas do bot (`botWebhookParsers.test.ts`, `securityGuards.test.ts`) e contrato multiplataforma (`multiplatformContract.test.ts`), executada via `npm test`.
+  - Suíte Vitest cobrindo autenticação (`authRepo.test.ts`), financeiro (`financeiroRepo.test.ts`), desconto em dinheiro e fechamento contábil (`descontoDinheiro.test.ts`), observabilidade (`loggerService.test.ts`), parsers e guardas do bot (`botWebhookParsers.test.ts`, `securityGuards.test.ts`) e contrato multiplataforma (`multiplatformContract.test.ts`), executada via `npm test`.
 - **Pipeline CI (`.github/workflows/ci.yml`) & Portão `verify:all`:**
   - Acionado em `push` e `pull_request` na branch `main` (Node 20, `working-directory: saas-app`), executando `npm ci`, `npm run check:constitution`, `npm run check:security`, `npm run lint`, `npm test` e `npm run build` — mesmo fluxo consolidado localmente em `npm run verify:all`.
 
