@@ -56,9 +56,6 @@ export function useDelivery({
   const [entregador, setEntregador] = useState('');
   const [observacoes, setObservacoes] = useState('');
   const [itens, setItens] = useState<ItemCarrinho[]>([]);
-  const [produtoSelId, setProdutoSelId] = useState('');
-  const [qtdSel, setQtdSel] = useState('1');
-  const [unitSel, setUnitSel] = useState('');
   const [filtroFila, setFiltroFila] = useState<'PENDENTES' | 'TODOS'>('PENDENTES');
   const [modalClienteAberto, setModalClienteAberto] = useState(false);
 
@@ -119,63 +116,65 @@ export function useDelivery({
   const pedidosPendentes = pedidosOrdenados.filter((p) => !['ENTREGUE', 'CANCELADO'].includes(p.status));
   const pedidosExibidos = filtroFila === 'PENDENTES' ? pedidosPendentes : pedidosOrdenados;
 
-  function ajustarQtdInput(delta: number) {
-    const atual = parseInt(qtdSel, 10) || 1;
-    setQtdSel(String(Math.max(1, atual + delta)));
+  function obterEstoqueAtualProduto(prod: Produto): number {
+    const encontrado = produtos.find((x) => x.id === prod.id);
+    return Number(encontrado?.estoque_atual ?? prod.estoque_atual) || 0;
   }
 
-  function handleSelectProdutoDelivery(id: string) {
-    setProdutoSelId(id);
-    const p = produtosOrdenados.find((x) => x.id === id);
-    if (p) {
-      setUnitSel(Number(p.preco_venda).toFixed(2));
-    } else {
-      setUnitSel('');
-    }
-  }
+  function adicionarProdutoDelivery(prod: Produto) {
+    const estoqueDisp = obterEstoqueAtualProduto(prod);
 
-  function adicionarItemLista() {
-    const prod = produtosOrdenados.find((p) => p.id === produtoSelId);
-    if (!prod) {
-      onNotify('Selecione um produto para adicionar.', 'warning');
-      return;
-    }
-    const qtd = Math.max(1, parseInt(qtdSel, 10) || 1);
-    const estDisp = Number(prod.estoque_atual) || 0;
-    const jaNaLista = itens.find((x) => x.produto.id === prod.id)?.quantidade || 0;
-
-    if (!permitirEstoqueNegativo && estDisp <= 0) {
+    if (!permitirEstoqueNegativo && estoqueDisp <= 0) {
       onNotify(`❌ O produto "${prod.nome}" está ESGOTADO no estoque!`, 'error');
       beepErro();
       return;
     }
-    if (!permitirEstoqueNegativo && jaNaLista + qtd > estDisp) {
+
+    const existente = itens.find((i) => i.produto.id === prod.id);
+    if (existente && !permitirEstoqueNegativo && existente.quantidade + 1 > estoqueDisp) {
       onNotify(
-        `⚠️ Estoque insuficiente para "${prod.nome}"! Disponível: ${estDisp} un.`,
+        `⚠️ Limite de estoque atingido! (${estoqueDisp} un disponíveis de "${prod.nome}")`,
         'warning'
       );
       beepErro();
       return;
     }
 
-    const parsedUnit = parseFloat(unitSel);
-    const precoLancado =
-      isDonoOuAdmin && !isNaN(parsedUnit) && parsedUnit > 0
-        ? Number(parsedUnit.toFixed(2))
-        : Number(prod.preco_venda);
-    const prodComPrecoFixado: Produto = { ...prod, preco_venda: precoLancado };
-
     beep();
     setItens((prev) => {
       const idx = prev.findIndex((x) => x.produto.id === prod.id);
       if (idx >= 0) {
-        return prev.map((x, k) => (k === idx ? { ...x, quantidade: x.quantidade + qtd } : x));
+        return prev.map((x, k) => (k === idx ? { ...x, quantidade: x.quantidade + 1 } : x));
       }
-      return [...prev, { produto: prodComPrecoFixado, quantidade: qtd }];
+      return [...prev, { produto: { ...prod }, quantidade: 1 }];
     });
-    setProdutoSelId('');
-    setQtdSel('1');
-    setUnitSel('');
+  }
+
+  function alterarQtdItemDelivery(prodId: string, delta: number) {
+    const item = itens.find((i) => i.produto.id === prodId);
+    if (!item) return;
+
+    const novaQtd = item.quantidade + delta;
+    if (novaQtd <= 0) {
+      setItens((prev) => prev.filter((x) => x.produto.id !== prodId));
+      return;
+    }
+
+    if (delta > 0 && !permitirEstoqueNegativo) {
+      const estoqueDisp = obterEstoqueAtualProduto(item.produto);
+      if (novaQtd > estoqueDisp) {
+        onNotify(
+          `⚠️ Limite de estoque atingido! Apenas ${estoqueDisp} un disponíveis de "${item.produto.nome}".`,
+          'warning'
+        );
+        beepErro();
+        return;
+      }
+    }
+
+    setItens((prev) =>
+      prev.map((x) => (x.produto.id === prodId ? { ...x, quantidade: novaQtd } : x))
+    );
   }
 
   function removerItemDelivery(prodId: string) {
@@ -282,7 +281,7 @@ export function useDelivery({
   }
 
   return {
-    sessao, pedidos, produtos, clientes, motoboys, permitirEstoqueNegativo, onIrAba, onNotify, onAtualizar, secaoAtiva, setSecaoAtiva, autoPrint, setAutoPrint, cliente, setCliente, telefone, setTelefone, endereco, setEndereco, referencia, setReferencia, taxaEntrega, setTaxaEntrega, formaPgto, setFormaPgto, descontoDinheiroInput, setDescontoDinheiroInput, limiteDescontoDinheiro, descontoInfoDelivery, entregador, setEntregador, observacoes, setObservacoes, itens, setItens, produtoSelId, qtdSel, setQtdSel, unitSel, setUnitSel, filtroFila, setFiltroFila, modalClienteAberto, setModalClienteAberto, isDonoOuAdmin, pedidoDespachar, setPedidoDespachar, entregadorDespacho, setEntregadorDespacho, pixMapa, setPixMapa, busy, setBusy, produtosOrdenados, handleSelecionarCliente, totalItens, totalPedido, pedidosPendentes, pedidosExibidos, ajustarQtdInput, handleSelectProdutoDelivery, adicionarItemLista, removerItemDelivery, handleCriarPedido, handleMudarStatus
+    sessao, pedidos, produtos, clientes, motoboys, permitirEstoqueNegativo, onIrAba, onNotify, onAtualizar, secaoAtiva, setSecaoAtiva, autoPrint, setAutoPrint, cliente, setCliente, telefone, setTelefone, endereco, setEndereco, referencia, setReferencia, taxaEntrega, setTaxaEntrega, formaPgto, setFormaPgto, descontoDinheiroInput, setDescontoDinheiroInput, limiteDescontoDinheiro, descontoInfoDelivery, entregador, setEntregador, observacoes, setObservacoes, itens, setItens, filtroFila, setFiltroFila, modalClienteAberto, setModalClienteAberto, isDonoOuAdmin, pedidoDespachar, setPedidoDespachar, entregadorDespacho, setEntregadorDespacho, pixMapa, setPixMapa, busy, setBusy, produtosOrdenados, handleSelecionarCliente, totalItens, totalPedido, pedidosPendentes, pedidosExibidos, adicionarProdutoDelivery, alterarQtdItemDelivery, removerItemDelivery, handleCriarPedido, handleMudarStatus
   };
 }
 export type DeliveryState = ReturnType<typeof useDelivery>;

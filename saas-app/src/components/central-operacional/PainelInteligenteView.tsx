@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   History,
   Search
@@ -8,9 +9,12 @@ import {
 import {
   ClienteQuickModal
 } from '../ClienteQuickModal';
+import { DemonstrativoFiscalCard } from '../financeiro/DemonstrativoFiscalCard';
+import { DemonstrativoFiscalModal } from '../financeiro/DemonstrativoFiscalModal';
 import type { CentralOperacionalState } from '../../hooks/useCentralOperacional';
 
 export function PainelInteligenteView({ c }: { c: CentralOperacionalState }) {
+  const [modalDemonstrativoAberto, setModalDemonstrativoAberto] = useState(false);
   const {
     sessao,
     snapshot,
@@ -62,6 +66,22 @@ export function PainelInteligenteView({ c }: { c: CentralOperacionalState }) {
           />
         </div>
       </div>
+
+      {/* DEMONSTRATIVO FISCAL & CONTÁBIL (SOMENTE GESTÃO) */}
+      {podeVerGestao && (
+        <>
+          <DemonstrativoFiscalCard
+            snapshot={snapshot}
+            onAbrirCompleto={() => setModalDemonstrativoAberto(true)}
+          />
+          <DemonstrativoFiscalModal
+            aberto={modalDemonstrativoAberto}
+            onFechar={() => setModalDemonstrativoAberto(false)}
+            snapshot={snapshot}
+            onNotify={onNotify}
+          />
+        </>
+      )}
 
       {/* 5 SEÇÕES DO PAINEL INTELIGENTE */}
       {secoesFiltradas.length === 0 ? (

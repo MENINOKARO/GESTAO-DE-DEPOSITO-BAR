@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ClipboardList,
   Eraser,
   Minus,
   Plus,
-  Search,
   ShoppingCart,
   Trash2,
   UserPlus,
@@ -27,6 +26,7 @@ import {
 } from '../services/dataRepository';
 import { carregarConfigsExtrasLocal } from '../services/repositories/sharedRepoHelpers';
 import { DescontoDinheiroBox } from './common/DescontoDinheiroBox';
+import { CatalogoProdutosGrid } from './common/CatalogoProdutosGrid';
 import { calcularDescontoDinheiro, parsePercentualDesconto } from '../utils/descontoDinheiro';
 import { formatarMoeda } from '../utils/formatters';
 import {
@@ -71,7 +71,6 @@ export function PdvTab({
   onAtualizar
 }: PdvTabProps) {
   const [busca, setBusca] = useState('');
-  const [categoriaAtiva, setCategoriaAtiva] = useState('');
   const [carrinho, setCarrinho] = useState<ItemCarrinho[]>([]);
   const [formaPgto, setFormaPgto] = useState<FormaPagamento>('Dinheiro');
   const [valorRecebidoDinheiro, setValorRecebidoDinheiro] = useState('');
@@ -80,9 +79,6 @@ export function PdvTab({
   const [modalFecharVendaAberto, setModalFecharVendaAberto] = useState(false);
   const [processando, setProcessando] = useState(false);
 
-  // Lançamento rápido de produto
-  const [prodSelPdvId, setProdSelPdvId] = useState('');
-  const [qtdSelPdv, setQtdSelPdv] = useState('1');
   const [descontoDinheiroInput, setDescontoDinheiroInput] = useState('');
 
   const limiteDescontoDinheiro = Number(
@@ -90,38 +86,6 @@ export function PdvTab({
   ) || 0;
 
   const buscaInputRef = useRef<HTMLInputElement | null>(null);
-
-  const mapaCategorias = useMemo(() => {
-    const counts: Record<string, number> = {};
-    produtos.forEach((p) => {
-      const cat = p.categoria || 'Geral';
-      counts[cat] = (counts[cat] || 0) + 1;
-    });
-    return Object.entries(counts).sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'));
-  }, [produtos]);
-
-  const produtosOrdenadosFiltrados = useMemo(() => {
-    const q = busca.trim().toLowerCase();
-    const filtrados = produtos.filter((p) => {
-      const cat = p.categoria || 'Geral';
-      if (categoriaAtiva && cat !== categoriaAtiva) return false;
-      if (!q) return true;
-      return (
-        p.nome.toLowerCase().includes(q) ||
-        cat.toLowerCase().includes(q) ||
-        (p.marca || '').toLowerCase().includes(q) ||
-        String(p.id).toLowerCase().includes(q)
-      );
-    });
-
-    // Ordenação fiel ao legado: estoque (> 0) PRIMEIRO, esgotados DEPOIS; dentro do grupo, ordem alfabética pt-BR
-    return filtrados.sort((a, b) => {
-      const hasA = (Number(a.estoque_atual) || 0) > 0 ? 1 : 0;
-      const hasB = (Number(b.estoque_atual) || 0) > 0 ? 1 : 0;
-      if (hasA !== hasB) return hasB - hasA;
-      return a.nome.localeCompare(b.nome, 'pt-BR');
-    });
-  }, [produtos, categoriaAtiva, busca]);
 
   const totalCarrinho = carrinho.reduce(
     (acc, item) => acc + item.quantidade * item.produto.preco_venda,
@@ -174,57 +138,6 @@ export function PdvTab({
       }
       return [...prev, { produto: { ...prod }, quantidade: 1 }];
     });
-  }
-
-  function handleSelectProdutoRapidoPdv(id: string) {
-    setProdSelPdvId(id);
-  }
-
-  function handleLancarProdutoRapidoPdv() {
-    const prod = produtos.find((p) => p.id === prodSelPdvId);
-    if (!prod) {
-      onNotify('Selecione um produto para adicionar ao carrinho.', 'warning');
-      return;
-    }
-    const qtd = Math.max(1, parseInt(qtdSelPdv, 10) || 1);
-    const estoqueDisp = obterEstoqueAtualProduto(prod);
-    const existente = carrinho.find((i) => i.produto.id === prod.id);
-    const qtdTotal = (existente?.quantidade || 0) + qtd;
-
-    if (!permitirEstoqueNegativo && estoqueDisp <= 0) {
-      onNotify(`❌ O produto "${prod.nome}" está ESGOTADO no estoque!`, 'error');
-      beepErro();
-      return;
-    }
-    if (!permitirEstoqueNegativo && qtdTotal > estoqueDisp) {
-      onNotify(
-        `⚠️ Limite de estoque atingido! (${estoqueDisp} un disponíveis de "${prod.nome}")`,
-        'warning'
-      );
-      beepErro();
-      return;
-    }
-
-    const precoLancado = Number(prod.preco_venda);
-
-    beep();
-    setCarrinho((prev) => {
-      const idx = prev.findIndex((i) => i.produto.id === prod.id);
-      if (idx >= 0) {
-        return prev.map((item, k) =>
-          k === idx ? { ...item, quantidade: item.quantidade + qtd } : item
-        );
-      }
-      return [
-        ...prev,
-        {
-          produto: { ...prod, preco_venda: precoLancado },
-          quantidade: qtd
-        }
-      ];
-    });
-    setProdSelPdvId('');
-    setQtdSelPdv('1');
   }
 
   function alterarQtd(prodId: string, delta: number) {
@@ -445,100 +358,18 @@ export function PdvTab({
   return (
     <div className="pdv-layout">
       {/* CATÁLOGO DE PRODUTOS */}
-      <div className="panel-card pdv-catalog-col">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 10, flexWrap: 'wrap' }}>
-          <h3 style={{ fontSize: 16 }}>⚡ Catálogo &amp; PDV Balcão</h3>
-          <div style={{ position: 'relative', flex: 1, minWidth: 220, maxWidth: 340 }}>
-            <Search
-              size={15}
-              color="#94a3b8"
-              style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)' }}
-            />
-            <input
-              ref={buscaInputRef}
-              id="buscaProdutoPdv"
-              className="field-input"
-              placeholder="Digite o produto ou código... (F2)"
-              value={busca}
-              onChange={(e) => setBusca(e.target.value)}
-              style={{ paddingLeft: 32 }}
-            />
-          </div>
-        </div>
-
-        {/* CHIPS DE CATEGORIAS COM CONTADOR */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
-          <button
-            type="button"
-            className={`btn ${categoriaAtiva === '' ? 'btn-primary' : ''}`}
-            style={{ padding: '5px 11px', fontSize: 12 }}
-            onClick={() => setCategoriaAtiva('')}
-          >
-            Todos ({produtos.length})
-          </button>
-          {mapaCategorias.map(([cat, count]) => (
-            <button
-              key={cat}
-              type="button"
-              className={`btn ${categoriaAtiva === cat ? 'btn-primary' : ''}`}
-              style={{ padding: '5px 11px', fontSize: 12 }}
-              onClick={() => setCategoriaAtiva(cat)}
-            >
-              {cat} ({count})
-            </button>
-          ))}
-        </div>
-
-        {produtosOrdenadosFiltrados.length === 0 ? (
-          <div style={{ textAlign: 'center', color: 'var(--text-muted)', padding: '40px 12px' }}>
-            Nenhum produto encontrado para o filtro atual.
-          </div>
-        ) : (
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(175px, 1fr))',
-              gap: 10
-            }}
-          >
-            {produtosOrdenadosFiltrados.map((p) => {
-              const estNum = Number(p.estoque_atual) || 0;
-              const isEsgotado = estNum <= 0;
-              const isCritico = !isEsgotado && estNum <= (Number(p.estoque_minimo) || 0);
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  className={`prod-card ${isEsgotado && !permitirEstoqueNegativo ? 'esgotado' : ''}`}
-                  onClick={() => adicionarAoCarrinho(p)}
-                  title={
-                    isEsgotado && !permitirEstoqueNegativo
-                      ? `${p.nome} — Produto esgotado`
-                      : `Adicionar ${p.nome} ao carrinho`
-                  }
-                >
-                  <div>
-                    <div style={{ fontSize: 11, color: '#c4b5fd', fontWeight: 700 }}>
-                      {p.categoria || 'Geral'}
-                    </div>
-                    <div style={{ fontWeight: 700, fontSize: 13.5, marginTop: 2, color: '#ffffff' }}>
-                      {p.nome}
-                    </div>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
-                    <strong style={{ color: '#34d399', fontSize: 15 }}>
-                      {formatarMoeda(p.preco_venda)}
-                    </strong>
-                    <span className={`prod-stock ${isEsgotado ? 'esgotado' : isCritico ? 'critico' : ''}`}>
-                      {isEsgotado ? '🚫 ESGOTADO' : `${estNum} un`}
-                    </span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </div>
+      <CatalogoProdutosGrid
+        titulo="⚡ Catálogo & PDV Balcão"
+        produtos={produtos}
+        permitirEstoqueNegativo={permitirEstoqueNegativo}
+        onAdicionarProduto={adicionarAoCarrinho}
+        busca={busca}
+        onBuscaChange={setBusca}
+        buscaInputId="buscaProdutoPdv"
+        buscaPlaceholder="Digite o produto ou código... (F2)"
+        buscaInputRef={buscaInputRef}
+        actionTitlePrefix="Adicionar ao carrinho:"
+      />
 
       {/* CARRINHO DE VENDA */}
       <div className="panel-card pdv-cart-col" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -585,66 +416,6 @@ export function PdvTab({
               style={{ whiteSpace: 'nowrap' }}
             >
               <UserPlus size={14} /> Novo
-            </button>
-          </div>
-        </div>
-
-        {/* 2. LANÇAR PRODUTO NO CARRINHO */}
-        <div
-          style={{
-            padding: 10,
-            borderRadius: 10,
-            background: 'rgba(15, 23, 42, 0.72)',
-            border: '1px solid var(--border-subtle)',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 8
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 4 }}>
-            <label className="field-label" style={{ marginBottom: 0 }}>
-              ➕ Lançar Produto no Carrinho
-            </label>
-          </div>
-
-          <select
-            className="field-select"
-            style={{ width: '100%' }}
-            value={prodSelPdvId}
-            onChange={(e) => handleSelectProdutoRapidoPdv(e.target.value)}
-          >
-            <option value="">Selecione um produto...</option>
-            {produtosOrdenadosFiltrados.map((p) => {
-              const est = Number(p.estoque_atual) || 0;
-              return (
-                <option key={p.id} value={p.id}>
-                  {p.nome} ({formatarMoeda(p.preco_venda)}) {est <= 0 ? '[🚫 ESGOTADO]' : `[${est} un]`}
-                </option>
-              );
-            })}
-          </select>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 8, alignItems: 'end' }}>
-            <div>
-              <span style={{ display: 'block', fontSize: 10.5, color: 'var(--text-muted)', marginBottom: 3 }}>
-                Quantidade
-              </span>
-              <NumberStepper
-                min={1}
-                step={1}
-                value={qtdSelPdv}
-                onChange={setQtdSelPdv}
-                title="Quantidade"
-              />
-            </div>
-            <button
-              type="button"
-              className="btn btn-primary"
-              style={{ height: 38, padding: '0 14px', whiteSpace: 'nowrap' }}
-              onClick={handleLancarProdutoRapidoPdv}
-              disabled={!prodSelPdvId}
-            >
-              <Plus size={14} /> Adicionar
             </button>
           </div>
         </div>

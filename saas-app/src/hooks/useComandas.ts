@@ -367,7 +367,7 @@ export function useComandas({
           })),
           totalComanda: comandaFechar.total,
           taxaServico10: taxa10Total,
-          valorPagoAgora: Number((saldo + taxa10Total).toFixed(2)),
+          valorPagoAgora: totalACobrarComTaxa,
           saldoRestante: 0,
           formaPagamento: formaFechar,
           vendedorNome: sessao.usuario.nome,
@@ -428,21 +428,42 @@ export function useComandas({
   const limiteDescontoDinheiro = Number(
     carregarConfigsExtrasLocal(sessao.unidadeAtivaId).descontoMaximoDinheiroPct
   ) || 0;
-  const baseComandaAtual = isParcialValido ? valParcialEfetivo : valModalFecharNum;
+  const jaTeveDescontoComanda = Boolean(
+    comandaFechar &&
+      caixa.some(
+        (m) =>
+          String(m.origem || '') === 'Comanda' &&
+          String(m.descricao || '').includes(`#${comandaFechar.pedido}`) &&
+          String(m.descricao || '').includes('Desconto')
+      )
+  );
+  const podeAplicarDescontoComanda = Boolean(
+    comandaFechar &&
+      comandaFechar.status === 'ABERTA' &&
+      !isParcialValido &&
+      Math.abs(valModalFecharNum - saldoModalFechar) < 0.01 &&
+      formaFechar === 'Dinheiro' &&
+      !jaTeveDescontoComanda
+  );
   const descontoInfoComanda = calcularDescontoDinheiro(
-    baseComandaAtual,
+    saldoModalFechar,
     formaFechar,
-    isParcialValido ? 0 : parsePercentualDesconto(descontoDinheiroInput),
+    podeAplicarDescontoComanda ? parsePercentualDesconto(descontoDinheiroInput) : 0,
     limiteDescontoDinheiro
   );
-  const totalACobrarComTaxa = Number((descontoInfoComanda.totalComDesconto + taxaServicoNum).toFixed(2));
+  const baseLiquidaModal = podeAplicarDescontoComanda
+    ? descontoInfoComanda.totalComDesconto
+    : isParcialValido
+      ? valParcialEfetivo
+      : valModalFecharNum;
+  const totalACobrarComTaxa = Number((baseLiquidaModal + taxaServicoNum).toFixed(2));
   const trocoModal = Math.max(0, recebidoDinNum - totalACobrarComTaxa);
 
   const unitAddNum = parseFloat(unitAdd) || 0;
   const subtotalAddPreview = qtdAdd * unitAddNum;
 
   return {
-    sessao, empresa, comandas, produtos, clientes, caixa, permitirEstoqueNegativo, onNotify, onAtualizar, clienteNovo, setClienteNovo, modalClienteAberto, setModalClienteAberto, busy, setBusy, comandaDetalhesId, setComandaDetalhesId, secaoAddAberta, setSecaoAddAberta, prodAddId, setProdAddId, qtdAdd, setQtdAdd, unitAdd, setUnitAdd, itemEstornar, setItemEstornar, comandaFecharId, setComandaFecharId, comandaEncerrarZerada, setComandaEncerrarZerada, valorPagar, setValorPagar, formaFechar, setFormaFechar, valorRecebidoDinheiro, setValorRecebidoDinheiro, obsOutroFechar, setObsOutroFechar, cobrarTaxa10, setCobrarTaxa10, taxaServicoInput, setTaxaServicoInput, descontoDinheiroInput, setDescontoDinheiroInput, limiteDescontoDinheiro, descontoInfoComanda, comandaEncerradaVisualizar, setComandaEncerradaVisualizar, promptImprimirComanda, setPromptImprimirComanda, isDonoOuAdmin, isVendedor, abertas, encerradas, qtdQuitadasOuVazias, produtosOrdenados, obterSaldoComanda, obterPagamentosComanda, handleAbrir, abrirDetalhes, handleSelectProdutoAdd, handleConfirmarAddItem, handleConfirmarEstornoItem, acionarEncerramentoCard, abrirModalFecharComanda, handleConfirmarEncerrarZerada, handleExecutarPagamentoComanda, handleArquivarLote, comandaDetalhes, comandaFechar, saldoModalFechar, valModalFecharNum, recebidoDinNum, valParcialEfetivo, restanteAposModal, taxaServicoNum, totalACobrarComTaxa, trocoModal, unitAddNum, subtotalAddPreview, isParcialValido
+    sessao, empresa, comandas, produtos, clientes, caixa, permitirEstoqueNegativo, onNotify, onAtualizar, clienteNovo, setClienteNovo, modalClienteAberto, setModalClienteAberto, busy, setBusy, comandaDetalhesId, setComandaDetalhesId, secaoAddAberta, setSecaoAddAberta, prodAddId, setProdAddId, qtdAdd, setQtdAdd, unitAdd, setUnitAdd, itemEstornar, setItemEstornar, comandaFecharId, setComandaFecharId, comandaEncerrarZerada, setComandaEncerrarZerada, valorPagar, setValorPagar, formaFechar, setFormaFechar, valorRecebidoDinheiro, setValorRecebidoDinheiro, obsOutroFechar, setObsOutroFechar, cobrarTaxa10, setCobrarTaxa10, taxaServicoInput, setTaxaServicoInput, descontoDinheiroInput, setDescontoDinheiroInput, limiteDescontoDinheiro, descontoInfoComanda, podeAplicarDescontoComanda, jaTeveDescontoComanda, comandaEncerradaVisualizar, setComandaEncerradaVisualizar, promptImprimirComanda, setPromptImprimirComanda, isDonoOuAdmin, isVendedor, abertas, encerradas, qtdQuitadasOuVazias, produtosOrdenados, obterSaldoComanda, obterPagamentosComanda, handleAbrir, abrirDetalhes, handleSelectProdutoAdd, handleConfirmarAddItem, handleConfirmarEstornoItem, acionarEncerramentoCard, abrirModalFecharComanda, handleConfirmarEncerrarZerada, handleExecutarPagamentoComanda, handleArquivarLote, comandaDetalhes, comandaFechar, saldoModalFechar, valModalFecharNum, recebidoDinNum, valParcialEfetivo, restanteAposModal, taxaServicoNum, totalACobrarComTaxa, trocoModal, unitAddNum, subtotalAddPreview, isParcialValido
   };
 }
 export type ComandasState = ReturnType<typeof useComandas>;

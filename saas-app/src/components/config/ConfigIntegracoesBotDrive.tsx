@@ -46,6 +46,7 @@ export function ConfigIntegracoesBotDrive({ cfg }: { cfg: ConfigTabState }) {
     handleAtivarBotPedidosTelegram,
     handleGerarQrTelegram,
     handleDetectarChatId,
+    handleCriarPlanilhaEspelhoSemOAuth,
     handleSalvarEmpresa,
     handleSincronizarBridgeAgora,
     handleTestarTelegram,
@@ -214,6 +215,14 @@ export function ConfigIntegracoesBotDrive({ cfg }: { cfg: ConfigTabState }) {
         <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
             <h3 style={{ fontSize: 16, color: '#a7f3d0' }}>📊 Google Drive &amp; Planilha Espelho</h3>
+            <button
+              type="button"
+              className="btn btn-xs btn-success"
+              disabled={busy}
+              onClick={() => void handleCriarPlanilhaEspelhoSemOAuth()}
+            >
+              📊 Criar Planilha Espelho
+            </button>
           </div>
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

@@ -44,6 +44,8 @@ export function FechamentoDivisaoModal({ cm }: { cm: ComandasState }) {
     setDescontoDinheiroInput,
     limiteDescontoDinheiro,
     descontoInfoComanda,
+    podeAplicarDescontoComanda,
+    jaTeveDescontoComanda,
     obterPagamentosComanda,
     handleExecutarPagamentoComanda,
     comandaFechar,
@@ -221,12 +223,19 @@ export function FechamentoDivisaoModal({ cm }: { cm: ComandasState }) {
                 </div>
               </div>
 
-              {taxaServicoNum > 0 && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', borderRadius: 10, background: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.35)' }}>
-                  <span style={{ fontSize: 12.5, fontWeight: 700, color: '#a7f3d0' }}>
-                    Total a Receber Agora (com Taxa/Gorjeta):
-                  </span>
-                  <strong style={{ fontSize: 18, color: '#34d399' }}>
+              {(taxaServicoNum > 0 || descontoInfoComanda.descontoValor > 0) && (
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', borderRadius: 10, background: 'rgba(16, 185, 129, 0.14)', border: '1px solid rgba(16, 185, 129, 0.4)' }}>
+                  <div>
+                    <span style={{ fontSize: 12.5, fontWeight: 700, color: '#a7f3d0', display: 'block' }}>
+                      Total Líquido a Pagar Agora:
+                    </span>
+                    {descontoInfoComanda.descontoValor > 0 && (
+                      <span style={{ fontSize: 11, color: '#fde68a' }}>
+                        Desconto ({descontoInfoComanda.descontoPctAplicado}%): -{formatarMoeda(descontoInfoComanda.descontoValor)}
+                      </span>
+                    )}
+                  </div>
+                  <strong style={{ fontSize: 20, color: '#34d399' }}>
                     {formatarMoeda(totalACobrarComTaxa)}
                   </strong>
                 </div>
@@ -298,17 +307,33 @@ export function FechamentoDivisaoModal({ cm }: { cm: ComandasState }) {
 
             {formaFechar === 'Dinheiro' && (
               <>
-                {!isParcialValido && (
+                {podeAplicarDescontoComanda ? (
                   <div style={{ marginBottom: 10 }}>
                     <DescontoDinheiroBox
                       formaPagamento={formaFechar}
-                      subtotalBruto={valModalFecharNum}
+                      subtotalBruto={saldoModalFechar}
                       descontoInput={descontoDinheiroInput}
                       onDescontoInputChange={setDescontoDinheiroInput}
                       limiteMaximoPct={limiteDescontoDinheiro}
                       descontoValor={descontoInfoComanda.descontoValor}
                       limitadoPeloTeto={descontoInfoComanda.limitadoPeloTeto}
                     />
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      fontSize: 11.5,
+                      color: 'var(--text-muted)',
+                      padding: '6px 10px',
+                      borderRadius: 8,
+                      background: 'rgba(15, 23, 42, 0.55)',
+                      border: '1px solid var(--border-subtle)',
+                      marginBottom: 10
+                    }}
+                  >
+                    {jaTeveDescontoComanda
+                      ? '🏷️ Desconto já utilizado nesta comanda (máximo 1x por comanda).'
+                      : '🏷️ Desconto em dinheiro disponível apenas na quitação integral da comanda (não aplicável em pagamento parcial).'}
                   </div>
                 )}
                 <div
@@ -335,7 +360,7 @@ export function FechamentoDivisaoModal({ cm }: { cm: ComandasState }) {
                     onChange={setValorRecebidoDinheiro}
                   />
                 </div>
-                {recebidoDinNum > 0 && recebidoDinNum < valModalFecharNum - 0.009 ? (
+                {recebidoDinNum > 0 && recebidoDinNum < totalACobrarComTaxa - 0.009 ? (
                   <span style={{ marginLeft: 'auto', fontWeight: 700, color: '#38bdf8', fontSize: 12.5 }}>
                     💸 Abater {formatarMoeda(recebidoDinNum)} (Resta: {formatarMoeda(saldoModalFechar - recebidoDinNum)})
                   </span>

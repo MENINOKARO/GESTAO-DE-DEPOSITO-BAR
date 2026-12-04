@@ -81,8 +81,8 @@ flowchart LR
 | `MonitorTab.tsx` | Tela de produção (`Monitor Preparo`) para comandas e pedidos Delivery em preparo. |
 | `MonitorDeliveryTab.tsx` | Tela de expedição/motoboys (`Monitor Delivery`) e gestão em 3 cards (`Em Rota`, `Cadastrar Motoboy`, `Motoboys Cadastrados`). |
 | `EstoqueTab.tsx` + `estoque/*` | Orquestrador + hook `useEstoque` e subcomponentes (`ProdutosCatalogoTable`, `ProdutoFormModal`, `EntradaNotaFiscalModal`, `MovimentacoesValidadePanel`). |
-| `FinanceiroTab.tsx` + `financeiro/*` | Orquestrador + hook `useFinanceiro` e subcomponentes (`ComissoesTaxasSection`, `ContasPagarSection`, `ContasReceberFiadoSection`, `CaixaMovimentacaoPanel`, `FinanceiroModals`, `FinanceiroReceberModals`). |
-| `CentralOperacionalTab.tsx` + `central-operacional/*` | Orquestrador + hook `useCentralOperacional` e subcomponentes (`PainelInteligenteView`, `ConferenciaCaixaView`, `FechamentoFiscalView`, `CentralRelatoriosView`). |
+| `FinanceiroTab.tsx` + `financeiro/*` | Orquestrador + hook `useFinanceiro` e subcomponentes (`DemonstrativoFiscalCard`, `DemonstrativoFiscalModal`, `DemonstrativoGraficosSvg`, `ComissoesTaxasSection`, `ContasPagarSection`, `ContasReceberFiadoSection`, `CaixaMovimentacaoPanel`, `FinanceiroModals`, `FinanceiroReceberModals`), apoiados pelo motor híbrido `utils/demonstrativoContabil.ts`. |
+| `CentralOperacionalTab.tsx` + `central-operacional/*` | Orquestrador + hook `useCentralOperacional` e subcomponentes (`PainelInteligenteView` com `DemonstrativoFiscalCard`, `ConferenciaCaixaView`, `FechamentoFiscalView`, `CentralRelatoriosView`). |
 | `RelatoriosTab.tsx` | Geração e exportação de relatórios PDF/térmicos com carga sob demanda de histórico para períodos > 7 dias. |
 | `ClientesTab.tsx` | Cadastro/gestão de clientes, controle de fiado e visualização de avaliações de atendimento (Dono). |
 | `EquipeTab.tsx` | Gestão de colaboradores, perfis (`DONO`, `GERENTE`, `VENDEDOR`, `MONITOR_PREPARO`, `MONITOR_DELIVERY`) e detecção de Telegram Chat ID. |
@@ -90,7 +90,7 @@ flowchart LR
 | `DashboardTab.tsx` | Panorama 360° com KPIs financeiros, recebimentos por forma de pagamento, demonstrativo por modo de venda, alertas de validade e fechamento fiscal. |
 | `AdminMasterTab.tsx` + `admin-master/*` | Orquestrador + hook `useAdminMaster` e subcomponentes (`MasterResumoKpis`, `EmpresasLicencasTable`, `FaturasComprovantesModal`, `SuporteRemotoPanel`, `PerfilConfigSaasPanel`, `AdminCadastrosModals`). |
 | `PagamentoAssinaturaCard.tsx` | Fluxo de pagamento e envio de comprovante de assinatura SaaS. |
-| `ClienteQuickModal.tsx` / `PixPaymentBox.tsx` / `NumberStepper.tsx` / `BoasVindasOnboarding.tsx` / `common/DescontoDinheiroBox.tsx` | Modais e widgets reutilizáveis de apoio operacional, incluindo desconto em dinheiro (%) com teto configurável (`utils/descontoDinheiro.ts`) e contabilização líquida em PDV, Comandas e Delivery. |
+| `ClienteQuickModal.tsx` / `PixPaymentBox.tsx` / `NumberStepper.tsx` / `BoasVindasOnboarding.tsx` / `common/DescontoDinheiroBox.tsx` / `common/CatalogoProdutosGrid.tsx` | Modais e widgets reutilizáveis de apoio operacional, incluindo catálogo clicável compartilhado entre PDV e Delivery, desconto em dinheiro (%) com teto configurável (`utils/descontoDinheiro.ts`) e contabilização líquida em PDV, Comandas e Delivery. |
 
 ### Serviços (`src/services/`)
 

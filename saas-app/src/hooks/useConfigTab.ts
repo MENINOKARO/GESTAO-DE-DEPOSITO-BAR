@@ -15,8 +15,18 @@ import {
   getAutoPrintDeliveryEmpresa, getLarguraTermicaEmpresa, type LarguraBobinaTermica
 } from '../services/thermalPrintService';
 import { getSupabaseConfig, saveSupabaseConfig, testarConexaoSupabaseReal } from '../services/supabaseClient';
-import { DEFAULT_GAS_WEBAPP_URL, dispararSyncPlanilhaImediata } from '../services/sheetBridgeService';
+import {
+  DEFAULT_GAS_WEBAPP_URL,
+  criarPlanilhaEmpresaViaBridge,
+  dispararSyncPlanilhaImediata
+} from '../services/sheetBridgeService';
 import { normalizarPercentualDescontoInput, parsePercentualDesconto } from '../utils/descontoDinheiro';
+import {
+  detectarTipoChavePix,
+  formatarChavePixPorTipo,
+  normalizarChavePixBCB,
+  type TipoChavePix
+} from '../utils/pixPayload';
 import schemaSqlRaw from '../../supabase/schema_saas_v2.sql?raw';
 
 export interface ConfigTabProps {
@@ -48,7 +58,10 @@ export function useConfigTab({
   const [cidade, setCidade] = useState(emp.cidade || '');
   const [instagramEmp, setInstagramEmp] = useState(() => localStorage.getItem(`gn360_empresa_ig_${emp.id}`) || '');
   const [facebookEmp, setFacebookEmp] = useState(() => localStorage.getItem(`gn360_empresa_fb_${emp.id}`) || '');
-  const [chavePix, setChavePix] = useState(emp.chave_pix || '');
+  const [tipoChavePix, setTipoChavePix] = useState<TipoChavePix>(() => detectarTipoChavePix(emp.chave_pix || ''));
+  const [chavePix, setChavePix] = useState(() =>
+    formatarChavePixPorTipo(emp.chave_pix || '', detectarTipoChavePix(emp.chave_pix || ''))
+  );
   const [telegramToken, setTelegramToken] = useState(emp.telegram_bot_token || '');
   const [telegramChatId, setTelegramChatId] = useState(emp.telegram_chat_id || '');
   const telegramDirtyRef = useRef(false);
@@ -71,7 +84,7 @@ export function useConfigTab({
     Number(extras?.taxaDeliveryPadrao ?? 5).toFixed(2)
   );
   const [descontoMaximoDinheiroInput, setDescontoMaximoDinheiroInput] = useState(() =>
-    extras?.descontoMaximoDinheiroPct ? `${extras.descontoMaximoDinheiroPct}%` : '0%'
+    extras?.descontoMaximoDinheiroPct ? `${extras.descontoMaximoDinheiroPct}%` : ''
   );
   const [logoUrl, setLogoUrl] = useState(extras?.logoUrl || '');
 
@@ -89,7 +102,9 @@ export function useConfigTab({
       setTelefone(emp.telefone || '');
       setEndereco(emp.endereco || localStorage.getItem(`gn360_empresa_endereco_${emp.id}`) || '');
       setCidade(emp.cidade || '');
-      setChavePix(emp.chave_pix || '');
+      const tipoDetectado = detectarTipoChavePix(emp.chave_pix || '');
+      setTipoChavePix(tipoDetectado);
+      setChavePix(formatarChavePixPorTipo(emp.chave_pix || '', tipoDetectado));
       setDriveUrl(extras?.driveUrl || '');
       setSpreadsheetUrl(extras?.spreadsheetUrl || '');
       setWebappUrl(extras?.webappUrl || '');
@@ -99,7 +114,7 @@ export function useConfigTab({
       setBackupAuto(Boolean(extras?.backupAuto));
       setTaxaDeliveryPadrao(Number(extras?.taxaDeliveryPadrao ?? 5).toFixed(2));
       setDescontoMaximoDinheiroInput(
-        extras?.descontoMaximoDinheiroPct ? `${extras.descontoMaximoDinheiroPct}%` : '0%'
+        extras?.descontoMaximoDinheiroPct ? `${extras.descontoMaximoDinheiroPct}%` : ''
       );
       setLogoUrl(extras?.logoUrl || '');
     }
@@ -264,6 +279,29 @@ export function useConfigTab({
       setBusy(false);
     }
   }
+
+  async function handleCriarPlanilhaEspelhoSemOAuth() {
+    const urlBridge =
+      webappUrl.trim() ||
+      extras?.webappUrl ||
+      DEFAULT_GAS_WEBAPP_URL;
+    setBusy(true);
+    try {
+      const ok = await criarPlanilhaEmpresaViaBridge(urlBridge, emp.id, emp.nome, sessao.token);
+      if (!ok) {
+        onNotify('Não foi possível acionar o serviço Apps Script para criar a planilha.', 'error');
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 2500));
+      empresaDirtyRef.current = false;
+      await onAtualizarDados();
+      onNotify('Solicitação de criação da Planilha Espelho enviada! Confira o link abaixo.', 'success');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao criar planilha espelho.', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
   const [tipoUnidade, setTipoUnidade] = useState<'FILIAL' | 'NOVA_EMPRESA'>('FILIAL');
   const [nomeNovaUnidade, setNomeNovaUnidade] = useState('');
   const [copiarProdutos, setCopiarProdutos] = useState(true);
@@ -291,7 +329,7 @@ export function useConfigTab({
           cnpj,
           telefone,
           cidade,
-          chave_pix: chavePix,
+          chave_pix: normalizarChavePixBCB(chavePix, tipoChavePix),
           telegram_bot_token: telegramToken,
           telegram_chat_id: telegramChatId
         },
@@ -408,8 +446,14 @@ export function useConfigTab({
     }
   }
 
+  function handleSelecionarTipoChavePix(novoTipo: TipoChavePix) {
+    empresaDirtyRef.current = true;
+    setTipoChavePix(novoTipo);
+    setChavePix((prev) => formatarChavePixPorTipo(prev, novoTipo));
+  }
+
   return {
-    sessao, snapshot, onNotify, onRefreshSyncStatus, onUnidadesAtualizadas, onAtualizarDados, emp, extras, isAdmin, isDonoOuAdmin, nome, setNome, donoNome, setDonoNome, cnpj, setCnpj, telefone, setTelefone, endereco, setEndereco, cidade, setCidade, instagramEmp, setInstagramEmp, facebookEmp, setFacebookEmp, chavePix, setChavePix, telegramToken, setTelegramToken, telegramChatId, setTelegramChatId, telegramDirtyRef, empresaDirtyRef, driveUrl, setDriveUrl, spreadsheetUrl, setSpreadsheetUrl, webappUrl, setWebappUrl, permitirEstoqueNegativo, setPermitirEstoqueNegativo, autoRefresh, setAutoRefresh, intervaloRefreshMin, setIntervaloRefreshMin, backupAuto, setBackupAuto, taxaDeliveryPadrao, setTaxaDeliveryPadrao, descontoMaximoDinheiroInput, setDescontoMaximoDinheiroInput, normalizarPercentualDescontoInput, logoUrl, setLogoUrl, supaUrl, setSupaUrl, supaKey, setSupaKey, configMasterPublica, qrTelegramDataUrl, linkBotTelegram, googleClientId, setGoogleClientId, larguraTermica, setLarguraTermica, autoPrintDelivery, setAutoPrintDelivery, evoUrl, setEvoUrl, evoInstance, setEvoInstance, evoApiKey, setEvoApiKey, evoQrBase64, evoConectado, tipoUnidade, setTipoUnidade, nomeNovaUnidade, setNomeNovaUnidade, copiarProdutos, setCopiarProdutos, copiarClientes, setCopiarClientes, busy, handleConectarWhatsAppEvolution, handleTestarWhatsAppEvolution, handleAtivarBotPedidosTelegram, handleGerarQrTelegram, handleDetectarChatId, handleConectarGoogleDriveDireto, handleSalvarEmpresa, handleSincronizarBridgeAgora, handleTestarTelegram, handleSalvarETestarSupabase, handleCopiarSchemaSql, handleCriarUnidade
+    sessao, snapshot, onNotify, onRefreshSyncStatus, onUnidadesAtualizadas, onAtualizarDados, emp, extras, isAdmin, isDonoOuAdmin, nome, setNome, donoNome, setDonoNome, cnpj, setCnpj, telefone, setTelefone, endereco, setEndereco, cidade, setCidade, instagramEmp, setInstagramEmp, facebookEmp, setFacebookEmp, chavePix, setChavePix, tipoChavePix, handleSelecionarTipoChavePix, telegramToken, setTelegramToken, telegramChatId, setTelegramChatId, telegramDirtyRef, empresaDirtyRef, driveUrl, setDriveUrl, spreadsheetUrl, setSpreadsheetUrl, webappUrl, setWebappUrl, permitirEstoqueNegativo, setPermitirEstoqueNegativo, autoRefresh, setAutoRefresh, intervaloRefreshMin, setIntervaloRefreshMin, backupAuto, setBackupAuto, taxaDeliveryPadrao, setTaxaDeliveryPadrao, descontoMaximoDinheiroInput, setDescontoMaximoDinheiroInput, normalizarPercentualDescontoInput, logoUrl, setLogoUrl, supaUrl, setSupaUrl, supaKey, setSupaKey, configMasterPublica, qrTelegramDataUrl, linkBotTelegram, googleClientId, setGoogleClientId, larguraTermica, setLarguraTermica, autoPrintDelivery, setAutoPrintDelivery, evoUrl, setEvoUrl, evoInstance, setEvoInstance, evoApiKey, setEvoApiKey, evoQrBase64, evoConectado, tipoUnidade, setTipoUnidade, nomeNovaUnidade, setNomeNovaUnidade, copiarProdutos, setCopiarProdutos, copiarClientes, setCopiarClientes, busy, handleConectarWhatsAppEvolution, handleTestarWhatsAppEvolution, handleAtivarBotPedidosTelegram, handleGerarQrTelegram, handleDetectarChatId, handleConectarGoogleDriveDireto, handleCriarPlanilhaEspelhoSemOAuth, handleSalvarEmpresa, handleSincronizarBridgeAgora, handleTestarTelegram, handleSalvarETestarSupabase, handleCopiarSchemaSql, handleCriarUnidade
   };
 }
 export type ConfigTabState = ReturnType<typeof useConfigTab>;

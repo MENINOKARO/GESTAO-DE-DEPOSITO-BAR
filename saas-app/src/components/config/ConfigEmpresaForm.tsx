@@ -7,7 +7,9 @@ import {
   PagamentoAssinaturaCard
 } from '../PagamentoAssinaturaCard';
 import {
-  normalizarChavePixBCB
+  formatarChavePixPorTipo,
+  normalizarChavePixBCB,
+  type TipoChavePix
 } from '../../utils/pixPayload';
 import {
   formatarCidadeUf,
@@ -43,6 +45,8 @@ export function ConfigEmpresaForm({ cfg }: { cfg: ConfigTabState }) {
     setFacebookEmp,
     chavePix,
     setChavePix,
+    tipoChavePix,
+    handleSelecionarTipoChavePix,
     empresaDirtyRef,
     taxaDeliveryPadrao,
     setTaxaDeliveryPadrao,
@@ -234,10 +238,63 @@ export function ConfigEmpresaForm({ cfg }: { cfg: ConfigTabState }) {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }}>
             <div>
               <label className="field-label">Chave PIX</label>
-              <input className="field-input" value={chavePix} onChange={(e) => setChavePix(e.target.value)} />
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                {tipoChavePix === 'TELEFONE' && (
+                  <span style={{ fontSize: 13, fontWeight: 700, color: '#34d399', whiteSpace: 'nowrap' }}>
+                    +55
+                  </span>
+                )}
+                <input
+                  className="field-input"
+                  placeholder={
+                    tipoChavePix === 'CPF'
+                      ? '000.000.000-00'
+                      : tipoChavePix === 'CNPJ'
+                        ? '00.000.000/0000-00'
+                        : tipoChavePix === 'TELEFONE'
+                          ? '(00) 00000-0000'
+                          : tipoChavePix === 'EMAIL'
+                            ? 'pix@empresa.com'
+                            : 'Chave aleatória (UUID)'
+                  }
+                  value={chavePix}
+                  onChange={(e) => {
+                    empresaDirtyRef.current = true;
+                    setChavePix(formatarChavePixPorTipo(e.target.value, tipoChavePix));
+                  }}
+                />
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 6 }}>
+                {(
+                  [
+                    { id: 'CPF', label: 'CPF' },
+                    { id: 'CNPJ', label: 'CNPJ' },
+                    { id: 'EMAIL', label: 'E-mail' },
+                    { id: 'TELEFONE', label: 'Telefone' },
+                    { id: 'ALEATORIA', label: 'Aleatória' }
+                  ] as Array<{ id: TipoChavePix; label: string }>
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className={`btn btn-xs ${tipoChavePix === opt.id ? 'btn-primary' : ''}`}
+                    style={
+                      tipoChavePix === opt.id
+                        ? undefined
+                        : { opacity: 0.78, borderColor: 'var(--border-subtle)' }
+                    }
+                    onClick={() => handleSelecionarTipoChavePix(opt.id)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
               {chavePix.trim() && (
                 <div style={{ fontSize: 11.5, color: '#34d399', marginTop: 4, fontWeight: 600 }}>
-                  Chave BCB padronizada: <span style={{ fontFamily: 'monospace' }}>{normalizarChavePixBCB(chavePix)}</span>
+                  Chave BCB padronizada:{' '}
+                  <span style={{ fontFamily: 'monospace' }}>
+                    {normalizarChavePixBCB(chavePix, tipoChavePix)}
+                  </span>
                 </div>
               )}
             </div>
@@ -268,7 +325,7 @@ export function ConfigEmpresaForm({ cfg }: { cfg: ConfigTabState }) {
                 type="text"
                 inputMode="decimal"
                 className="field-input"
-                placeholder="Ex: 5%"
+                placeholder="0%"
                 value={descontoMaximoDinheiroInput}
                 onChange={(e) => {
                   empresaDirtyRef.current = true;
@@ -276,7 +333,8 @@ export function ConfigEmpresaForm({ cfg }: { cfg: ConfigTabState }) {
                 }}
                 onBlur={() => {
                   const norm = normalizarPercentualDescontoInput(descontoMaximoDinheiroInput);
-                  setDescontoMaximoDinheiroInput(norm || '0%');
+                  const val = parseFloat(norm.replace('%', '').replace(',', '.')) || 0;
+                  setDescontoMaximoDinheiroInput(val > 0 ? norm : '');
                 }}
               />
               <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 3 }}>

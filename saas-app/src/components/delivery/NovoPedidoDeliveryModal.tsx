@@ -16,6 +16,9 @@ import {
 import {
   DescontoDinheiroBox
 } from '../common/DescontoDinheiroBox';
+import {
+  CatalogoProdutosGrid
+} from '../common/CatalogoProdutosGrid';
 import type {
   FormaPagamento
 } from '../../types/domain';
@@ -45,16 +48,13 @@ export function NovoPedidoDeliveryModal({ d }: { d: DeliveryState }) {
     observacoes,
     setObservacoes,
     itens,
-    produtoSelId,
-    qtdSel,
-    setQtdSel,
     setModalClienteAberto,
     busy,
-    produtosOrdenados,
+    produtos,
+    permitirEstoqueNegativo,
     handleSelecionarCliente,
-    ajustarQtdInput,
-    handleSelectProdutoDelivery,
-    adicionarItemLista,
+    adicionarProdutoDelivery,
+    alterarQtdItemDelivery,
     removerItemDelivery,
     handleCriarPedido,
     totalItens,
@@ -64,7 +64,18 @@ export function NovoPedidoDeliveryModal({ d }: { d: DeliveryState }) {
   return (
     <>
       {secaoAtiva === 'novo' && (
-      <div id="delivery-novo-pedido" className="panel-card">
+      <div id="delivery-novo-pedido" className="pdv-layout">
+        <CatalogoProdutosGrid
+          titulo="⚡ Catálogo de Produtos"
+          produtos={produtos}
+          permitirEstoqueNegativo={permitirEstoqueNegativo}
+          onAdicionarProduto={adicionarProdutoDelivery}
+          buscaInputId="buscaProdutoDelivery"
+          buscaPlaceholder="Digite o produto ou código..."
+          actionTitlePrefix="Adicionar ao pedido:"
+        />
+
+        <div className="panel-card pdv-cart-col">
         <h3 style={{ fontSize: 16, marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8 }}>
           <Bike size={18} color="#c4b5fd" />
           <span>🛵 Novo Pedido Delivery</span>
@@ -180,7 +191,7 @@ export function NovoPedidoDeliveryModal({ d }: { d: DeliveryState }) {
             </div>
           </div>
 
-          {/* 5. ADICIONAR PRODUTO AO PEDIDO (2 LINHAS LIMPAS E ALINHADAS) */}
+          {/* 5. ITENS DO PEDIDO (LANÇADOS PELO CATÁLOGO AO LADO) */}
           <div
             style={{
               padding: 12,
@@ -189,80 +200,23 @@ export function NovoPedidoDeliveryModal({ d }: { d: DeliveryState }) {
               border: '1px solid var(--border-subtle)',
               display: 'flex',
               flexDirection: 'column',
-              gap: 10
+              gap: 8
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 4 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <label className="field-label" style={{ marginBottom: 0 }}>
-                🛒 Adicionar Produto ao Pedido
+                🛒 Itens do Pedido ({itens.reduce((acc, it) => acc + it.quantidade, 0)})
               </label>
             </div>
 
-            {/* Linha 1: Seletor de Produto em Largura Total */}
-            <select
-              className="field-select"
-              style={{ width: '100%' }}
-              value={produtoSelId}
-              onChange={(e) => handleSelectProdutoDelivery(e.target.value)}
-            >
-              <option value="">Selecione um produto...</option>
-              {produtosOrdenados.map((p) => {
-                const est = Number(p.estoque_atual) || 0;
-                return (
-                  <option key={p.id} value={p.id}>
-                    {p.nome} ({formatarMoeda(p.preco_venda)}) {est <= 0 ? '[🚫 ESGOTADO]' : `[${est} un]`}
-                  </option>
-                );
-              })}
-            </select>
-
-            {/* Linha 2: Stepper Qtd + Botão Adicionar */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: 10, alignItems: 'end' }}>
-              <div>
-                <span style={{ display: 'block', fontSize: 10.5, color: 'var(--text-muted)', marginBottom: 4 }}>
-                  Quantidade
-                </span>
-                <div style={{ display: 'flex', gap: 4 }}>
-                  <button
-                    type="button"
-                    className="btn"
-                    style={{ padding: '0 10px' }}
-                    onClick={() => ajustarQtdInput(-1)}
-                  >
-                    <Minus size={12} />
-                  </button>
-                  <input
-                    type="number"
-                    min="1"
-                    className="field-input"
-                    style={{ textAlign: 'center', padding: '7px 4px' }}
-                    value={qtdSel}
-                    onChange={(e) => setQtdSel(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    className="btn"
-                    style={{ padding: '0 10px' }}
-                    onClick={() => ajustarQtdInput(1)}
-                  >
-                    <Plus size={12} />
-                  </button>
-                </div>
+            {itens.length === 0 ? (
+              <div style={{ fontSize: 12.5, color: 'var(--text-muted)', padding: '14px 8px', textAlign: 'center' }}>
+                Nenhum produto adicionado.
+                <br />
+                Clique nos cards do catálogo ao lado para lançar no pedido.
               </div>
-
-              <button
-                type="button"
-                className="btn btn-primary"
-                style={{ height: 38, padding: '0 16px', whiteSpace: 'nowrap' }}
-                onClick={adicionarItemLista}
-                disabled={!produtoSelId}
-              >
-                <Plus size={14} /> Adicionar
-              </button>
-            </div>
-
-            {itens.length > 0 && (
-              <div style={{ marginTop: 4, display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12 }}>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 12 }}>
                 {itens.map((it) => (
                   <div
                     key={it.produto.id}
@@ -270,22 +224,42 @@ export function NovoPedidoDeliveryModal({ d }: { d: DeliveryState }) {
                       display: 'flex',
                       justifyContent: 'space-between',
                       alignItems: 'center',
-                      padding: '6px 10px',
+                      gap: 8,
+                      padding: '8px 10px',
                       borderRadius: 8,
                       background: 'rgba(30, 41, 59, 0.75)',
                       border: '1px solid rgba(148, 163, 184, 0.12)'
                     }}
                   >
-                    <span>
-                      <strong>{it.quantidade}x</strong> {it.produto.nome}{' '}
-                      <span style={{ color: '#94a3b8', fontSize: 11 }}>
-                        ({formatarMoeda(it.produto.preco_venda)} un)
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div style={{ fontWeight: 600, fontSize: 12.5 }}>{it.produto.nome}</div>
+                      <div style={{ color: '#94a3b8', fontSize: 11 }}>
+                        {formatarMoeda(it.produto.preco_venda)} x {it.quantidade} ={' '}
+                        <strong style={{ color: '#34d399' }}>
+                          {formatarMoeda(it.quantidade * it.produto.preco_venda)}
+                        </strong>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        onClick={() => alterarQtdItemDelivery(it.produto.id, -1)}
+                        title="Diminuir quantidade"
+                      >
+                        <Minus size={11} />
+                      </button>
+                      <span style={{ minWidth: 20, textAlign: 'center', fontWeight: 700, fontSize: 12.5 }}>
+                        {it.quantidade}
                       </span>
-                    </span>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <strong style={{ color: '#34d399' }}>
-                        {formatarMoeda(it.quantidade * it.produto.preco_venda)}
-                      </strong>
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        onClick={() => alterarQtdItemDelivery(it.produto.id, 1)}
+                        title="Aumentar quantidade"
+                      >
+                        <Plus size={11} />
+                      </button>
                       <button
                         type="button"
                         className="btn btn-danger btn-xs"
@@ -344,6 +318,7 @@ export function NovoPedidoDeliveryModal({ d }: { d: DeliveryState }) {
             🛵 CRIAR PEDIDO DELIVERY
           </button>
         </form>
+        </div>
       </div>
       )}
 

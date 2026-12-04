@@ -3,9 +3,78 @@
  * e geração do payload oficial PIX BR Code (EMVCo) + CRC16-CCITT.
  */
 
-export function normalizarChavePixBCB(chave: string): string {
+export type TipoChavePix = 'CPF' | 'CNPJ' | 'EMAIL' | 'TELEFONE' | 'ALEATORIA';
+
+export function detectarTipoChavePix(chave: string): TipoChavePix {
+  const c = String(chave || '').trim();
+  if (!c) return 'CNPJ';
+  if (c.includes('@')) return 'EMAIL';
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(c)) {
+    return 'ALEATORIA';
+  }
+  const digitos = c.replace(/\D/g, '');
+  if (digitos.length === 14) return 'CNPJ';
+  if (c.startsWith('+55') || digitos.length === 10 || (digitos.length === 13 && digitos.startsWith('55'))) {
+    return 'TELEFONE';
+  }
+  if (digitos.length === 11) {
+    if (c.includes('.') && c.includes('-')) return 'CPF';
+    return digitos.charAt(2) === '9' ? 'TELEFONE' : 'CPF';
+  }
+  return 'CNPJ';
+}
+
+export function formatarChavePixPorTipo(chave: string, tipo: TipoChavePix): string {
+  const raw = String(chave || '');
+  if (!raw.trim()) return '';
+  if (tipo === 'EMAIL') {
+    return raw.replace(/\s+/g, '').toLowerCase();
+  }
+  if (tipo === 'ALEATORIA') {
+    return raw.replace(/[^0-9a-fA-F-]/g, '').toLowerCase().slice(0, 36);
+  }
+  const digitos = raw.replace(/\D/g, '');
+  if (tipo === 'CPF') {
+    const d = digitos.slice(0, 11);
+    if (d.length <= 3) return d;
+    if (d.length <= 6) return `${d.slice(0, 3)}.${d.slice(3)}`;
+    if (d.length <= 9) return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6)}`;
+    return `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}`;
+  }
+  if (tipo === 'CNPJ') {
+    const d = digitos.slice(0, 14);
+    if (d.length <= 2) return d;
+    if (d.length <= 5) return `${d.slice(0, 2)}.${d.slice(2)}`;
+    if (d.length <= 8) return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5)}`;
+    if (d.length <= 12) return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8)}`;
+    return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}`;
+  }
+  // TELEFONE: input exibe apenas (DD) 9XXXX-XXXX (o prefixo +55 fica fixo fora da caixa)
+  const temPlus55 = raw.trim().startsWith('+55');
+  const semDdi =
+    temPlus55 || (digitos.startsWith('55') && digitos.length >= 12) ? digitos.slice(2) : digitos;
+  const d = semDdi.slice(0, 11);
+  if (!d) return '';
+  if (d.length <= 2) return `(${d}`;
+  if (d.length <= 6) return `(${d.slice(0, 2)}) ${d.slice(2)}`;
+  if (d.length <= 10) return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+}
+
+export function normalizarChavePixBCB(chave: string, tipo?: TipoChavePix): string {
   const c = String(chave || '').trim();
   if (!c) return '';
+
+  if (tipo === 'EMAIL') return c.replace(/\s+/g, '').toLowerCase();
+  if (tipo === 'ALEATORIA') return c.toLowerCase();
+  if (tipo === 'CPF') return c.replace(/\D/g, '').slice(0, 11);
+  if (tipo === 'CNPJ') return c.replace(/\D/g, '').slice(0, 14);
+  if (tipo === 'TELEFONE') {
+    const dig = c.replace(/\D/g, '');
+    const semDdi = c.startsWith('+55') || (dig.startsWith('55') && dig.length >= 12) ? dig.slice(2) : dig;
+    return semDdi ? `+55${semDdi.slice(0, 11)}` : '';
+  }
+
   if (c.includes('@')) return c.toLowerCase().trim();
 
   const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(c);

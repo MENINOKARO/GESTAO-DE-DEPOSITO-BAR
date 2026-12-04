@@ -27,6 +27,7 @@ import {
 import {
   registrarWebappUrlEmpresa,
   carregarConfigsExtrasLocal,
+  salvarConfigsExtrasLocal,
   lastAutoSyncSheetByEmpresa,
   notificarPlanilhaPosMutacao,
   getTenantSupabaseClient,
@@ -469,6 +470,11 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
         cfgMap[`TAXA_DELIVERY_PADRAO_${empId.toUpperCase()}`] ??
           (ehMatriz ? cfgMap.TAXA_DELIVERY_PADRAO : undefined) ??
           extrasLocal.taxaDeliveryPadrao ??
+          5
+      ),
+      descontoMaximoDinheiroPct: Number(
+        cfgMap[`DESCONTO_MAX_DINHEIRO_${empId.toUpperCase()}`] ??
+          extrasLocal.descontoMaximoDinheiroPct ??
           0
       ) || 0,
       logoUrl:
@@ -478,6 +484,10 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
         ''
     };
     registrarWebappUrlEmpresa(empId, configsExtras.webappUrl);
+    salvarConfigsExtrasLocal(empId, {
+      taxaDeliveryPadrao: configsExtras.taxaDeliveryPadrao,
+      descontoMaximoDinheiroPct: configsExtras.descontoMaximoDinheiroPct
+    });
 
     if (empId === sessao.empresa.id) {
       salvarSessaoLocal({ ...sessao, empresa }, ehLembrarSessaoAtiva());

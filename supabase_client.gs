@@ -3640,6 +3640,8 @@ function processarAcaoSyncWebApp(payload) {
       resultado = analisarNotaFiscalWebApp(payload);
     } else if (acao === 'UPLOAD_NF_DRIVE') {
       resultado = uploadNotaFiscalWebApp(payload);
+    } else if (acao === 'CRIAR_PLANILHA_EMPRESA') {
+      resultado = criarPlanilhaEmpresaWebApp(payload);
     } else if (acao === 'LIBERAR_ACESSO_PAINEL') {
       PropertiesService.getScriptProperties().setProperty(
         'PAINEL_UNLOCK_UNTIL',
@@ -3658,4 +3660,50 @@ function processarAcaoSyncWebApp(payload) {
       JSON.stringify({ ok: false, msg: err.message })
     ).setMimeType(ContentService.MimeType.JSON);
   }
+}
+
+function criarPlanilhaEmpresaWebApp(payload) {
+  const empId = String(payload.empresa_id || '').trim();
+  const nomeEmp = String(payload.nome_empresa || empId || 'Empresa').trim();
+  const supaUrl = String(payload.supabase_url || SUPABASE_CONFIG.URL || '').replace(/\/+$/, '');
+  const supaKey = String(payload.supabase_key || SUPABASE_CONFIG.KEY || '').trim();
+  const sessToken = String(payload.session_token || '').trim();
+
+  if (!empId) return { ok: false, msg: 'empresa_id não informado.' };
+
+  const pasta = DriveApp.createFolder('Gestão 360° - ' + nomeEmp);
+  pasta.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  const ss = SpreadsheetApp.create('Gestão 360° - ' + nomeEmp);
+  const arq = DriveApp.getFileById(ss.getId());
+  arq.moveTo(pasta);
+  arq.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.EDIT);
+
+  if (supaUrl && supaKey) {
+    const headers = {
+      apikey: supaKey,
+      Authorization: 'Bearer ' + supaKey,
+      'Content-Type': 'application/json'
+    };
+    if (sessToken) headers['x-gn360-session-token'] = sessToken;
+    headers['x-gn360-empresa-id'] = empId;
+
+    UrlFetchApp.fetch(supaUrl + '/rest/v1/empresas?id=eq.' + encodeURIComponent(empId), {
+      method: 'patch',
+      headers: headers,
+      muteHttpExceptions: true,
+      payload: JSON.stringify({
+        drive_folder_id: pasta.getId(),
+        planilha_espelho_id: ss.getId(),
+        updated_at: new Date().toISOString()
+      })
+    });
+  }
+
+  return {
+    ok: true,
+    driveFolderId: pasta.getId(),
+    driveUrl: pasta.getUrl(),
+    planilhaId: ss.getId(),
+    spreadsheetUrl: ss.getUrl()
+  };
 }

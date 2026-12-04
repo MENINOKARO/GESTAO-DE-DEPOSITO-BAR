@@ -9,28 +9,14 @@ import {
   gerarId
 } from '../../utils/formatters';
 import { enviarMensagemTelegram } from '../telegramService';
+import { loadLocalDb, saveLocalDb, appendLocalLog } from './localDbSeed';
 import {
-  loadLocalDb,
-  saveLocalDb,
-  appendLocalLog
-} from './localDbSeed';
-import {
-  notificarPlanilhaPosMutacao,
-  getTenantSupabaseClient,
-  formatarCodigoPedidoPadrao,
-  gerarProximoIdContasReceber,
-  carregarConfigsExtrasLocal
+  notificarPlanilhaPosMutacao, getTenantSupabaseClient, formatarCodigoPedidoPadrao,
+  gerarProximoIdContasReceber, carregarConfigsExtrasLocal
 } from './sharedRepoHelpers';
-import {
-  registrarOuAcumularComissaoVendedor10
-} from './financeiroRepo';
-import {
-  validarLimiteFiadoCliente
-} from './clientesEquipeRepo';
-import {
-  calcularDescontoDinheiro,
-  montarVendasComandaLiquidas
-} from '../../utils/descontoDinheiro';
+import { registrarOuAcumularComissaoVendedor10 } from './financeiroRepo';
+import { validarLimiteFiadoCliente } from './clientesEquipeRepo';
+import { calcularDescontoDinheiro, montarVendasComandaLiquidas } from '../../utils/descontoDinheiro';
 
 export async function receberEFecharComanda(
   sessao: SessaoAtiva,
@@ -40,6 +26,9 @@ export async function receberEFecharComanda(
   taxaServico10 = 0,
   descontoPct = 0
 ): Promise<{ ok: boolean; msg: string }> {
+  if (comanda.status === 'PAGA') {
+    return { ok: false, msg: `Comanda #${comanda.pedido} já foi quitada anteriormente.` };
+  }
   const empId = sessao.unidadeAtivaId;
   const agora = new Date().toISOString();
   const baseReceber = comanda.saldo > 0 ? comanda.saldo : comanda.total;
@@ -124,7 +113,7 @@ export async function receberEFecharComanda(
             tipo: 'ENTRADA',
             valor: valorReceber,
             forma_pagamento: formaPagamento,
-            descricao: `Fechamento Comanda #${comanda.pedido} (${comanda.cliente}) [${formaPagamento}${taxa10 > 0 ? ` | +10% Serv: ${formatarMoeda(taxa10)}` : ''}${obsOutroLimpa ? ` | Obs: ${obsOutroLimpa}` : ''}]`,
+            descricao: `Fechamento Comanda #${comanda.pedido} (${comanda.cliente}) [${formaPagamento}${descRes.descontoValor > 0 ? ` | Desconto ${descRes.descontoPctAplicado}%` : ''}${taxa10 > 0 ? ` | +10% Serv: ${formatarMoeda(taxa10)}` : ''}${obsOutroLimpa ? ` | Obs: ${obsOutroLimpa}` : ''}]`,
             operador: sessao.usuario.username,
             origem: 'Comanda'
           });

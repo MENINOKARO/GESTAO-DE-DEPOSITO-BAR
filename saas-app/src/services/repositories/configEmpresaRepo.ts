@@ -68,7 +68,12 @@ export async function salvarConfiguracoesEmpresa(
       .eq('id', empId);
     if (error) return { ok: false, msg: error.message };
 
-    if (extras && (extras.taxaDeliveryPadrao !== undefined || extras.logoUrl !== undefined)) {
+    if (
+      extras &&
+      (extras.taxaDeliveryPadrao !== undefined ||
+        extras.logoUrl !== undefined ||
+        extras.descontoMaximoDinheiroPct !== undefined)
+    ) {
       try {
         const agoraIsoEmp = new Date().toISOString();
         const rowsEmpCfg: Array<{ chave: string; valor: string; updated_at: string }> = [];
@@ -76,6 +81,13 @@ export async function salvarConfiguracoesEmpresa(
           rowsEmpCfg.push({
             chave: `TAXA_DELIVERY_PADRAO_${empId.toUpperCase()}`,
             valor: String(Number(extras.taxaDeliveryPadrao) || 0),
+            updated_at: agoraIsoEmp
+          });
+        }
+        if (extras.descontoMaximoDinheiroPct !== undefined) {
+          rowsEmpCfg.push({
+            chave: `DESCONTO_MAX_DINHEIRO_${empId.toUpperCase()}`,
+            valor: String(Number(extras.descontoMaximoDinheiroPct) || 0),
             updated_at: agoraIsoEmp
           });
         }

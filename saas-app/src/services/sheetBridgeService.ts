@@ -1,14 +1,15 @@
 import { getSupabaseConfig } from './supabaseClient';
 
 export const DEFAULT_GAS_WEBAPP_URL =
-  'https://script.google.com/macros/s/AKfycbzsVlZgA_M9Xqf_VCmA57XHH3iEa_YHOo0-qfSNvl3F5Xrtiuf-9QJ_sm97atoPureH/exec';
+  'https://script.google.com/macros/s/AKfycbwl48tEIgWfUd-Qfw4v9x_WbGEbwgApVPhVZLLzTVlW1Iju_hDpen5V8SY80XW2TEIJ4Q/exec';
 
 export type SheetSyncAction =
   | 'PING'
   | 'SYNC_SUPABASE_TO_SHEET'
   | 'SYNC_SHEET_TO_SUPABASE'
   | 'SYNC_BIDIRECTIONAL'
-  | 'INSTALAR_GATILHO';
+  | 'INSTALAR_GATILHO'
+  | 'CRIAR_PLANILHA_EMPRESA';
 
 const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -16,7 +17,8 @@ async function enviarPostBridge(
   webappUrl: string,
   empresaId: string,
   action: SheetSyncAction,
-  sessionToken?: string
+  sessionToken?: string,
+  extraPayload?: Record<string, unknown>
 ): Promise<boolean> {
   const url = String(webappUrl || '').trim();
   if (!url || !url.startsWith('http')) return false;
@@ -36,11 +38,13 @@ async function enviarPostBridge(
         supabase_key: supaCfg.anonKey || undefined,
         session_token: sessionToken || undefined,
         origem: 'WEB_SAAS_360',
-        ts: new Date().toISOString()
+        ts: new Date().toISOString(),
+        ...(extraPayload || {})
       })
     });
     return true;
-  } catch {
+  } catch (err) {
+    console.warn('[sheetBridgeService] falha ao acionar Apps Script:', err);
     return false;
   }
 }
@@ -80,4 +84,18 @@ export async function dispararSyncPlanilhaImediata(
   sessionToken?: string
 ): Promise<boolean> {
   return enviarPostBridge(webappUrl, empresaId, action, sessionToken);
+}
+
+/**
+ * Solicita ao Apps Script (sem OAuth do usuário final) a criação de pasta e Planilha Espelho.
+ */
+export async function criarPlanilhaEmpresaViaBridge(
+  webappUrl: string,
+  empresaId: string,
+  nomeEmpresa: string,
+  sessionToken?: string
+): Promise<boolean> {
+  return enviarPostBridge(webappUrl, empresaId, 'CRIAR_PLANILHA_EMPRESA', sessionToken, {
+    nome_empresa: nomeEmpresa
+  });
 }
