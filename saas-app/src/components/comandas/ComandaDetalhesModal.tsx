@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import {
   CheckCircle2,
   Minus,
+  Pencil,
   Plus,
   Trash2,
   X
@@ -12,6 +14,9 @@ import {
 import type { ComandasState } from '../../hooks/useComandas';
 
 export function ComandaDetalhesModal({ cm }: { cm: ComandasState }) {
+  const [editandoMesa, setEditandoMesa] = useState(false);
+  const [novaMesaInput, setNovaMesaInput] = useState('');
+
   const {
     busy,
     setComandaDetalhesId,
@@ -27,6 +32,7 @@ export function ComandaDetalhesModal({ cm }: { cm: ComandasState }) {
     obterPagamentosComanda,
     handleSelectProdutoAdd,
     handleConfirmarAddItem,
+    handleRenomearMesaComanda,
     acionarEncerramentoCard,
     comandaDetalhes,
     subtotalAddPreview
@@ -50,8 +56,8 @@ export function ComandaDetalhesModal({ cm }: { cm: ComandasState }) {
             <div
               style={{
                 display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
+                flexDirection: 'column',
+                gap: 8,
                 background: 'rgba(15, 23, 42, 0.65)',
                 padding: '10px 14px',
                 borderRadius: 10,
@@ -60,12 +66,64 @@ export function ComandaDetalhesModal({ cm }: { cm: ComandasState }) {
                 fontSize: 13
               }}
             >
-              <div>
-                👤 Cliente: <strong style={{ color: '#f8fafc' }}>{comandaDetalhes.cliente}</strong>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span>
+                    👤 Cliente: <strong style={{ color: '#f8fafc' }}>{comandaDetalhes.cliente}</strong>
+                  </span>
+                  {!editandoMesa && (
+                    <button
+                      type="button"
+                      className="btn btn-xs"
+                      onClick={() => {
+                        setNovaMesaInput(comandaDetalhes.cliente);
+                        setEditandoMesa(true);
+                      }}
+                      disabled={busy}
+                      title="Trocar número da mesa ou nome do cliente nesta comanda"
+                    >
+                      <Pencil size={12} /> Trocar Mesa
+                    </button>
+                  )}
+                </div>
+                <div style={{ color: 'var(--text-muted)' }}>
+                  🕒 {formatarDataHoraBr(comandaDetalhes.data_abertura)}
+                </div>
               </div>
-              <div style={{ color: 'var(--text-muted)' }}>
-                🕒 {formatarDataHoraBr(comandaDetalhes.data_abertura)}
-              </div>
+
+              {editandoMesa && (
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <input
+                    className="field-input"
+                    style={{ flex: 1, minWidth: 180 }}
+                    placeholder="Ex: Mesa 10 ou Mesa 10 - João"
+                    value={novaMesaInput}
+                    onChange={(e) => setNovaMesaInput(e.target.value)}
+                    disabled={busy}
+                    autoFocus
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-xs"
+                    disabled={busy || !novaMesaInput.trim()}
+                    onClick={() => {
+                      void handleRenomearMesaComanda(comandaDetalhes, novaMesaInput).then((ok) => {
+                        if (ok) setEditandoMesa(false);
+                      });
+                    }}
+                  >
+                    Salvar Mesa
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-xs"
+                    disabled={busy}
+                    onClick={() => setEditandoMesa(false)}
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              )}
             </div>
 
             <div style={{ marginTop: 12 }}>

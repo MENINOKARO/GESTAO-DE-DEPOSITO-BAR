@@ -3,6 +3,7 @@ export * from './repositories/snapshotRepo';
 export * from './repositories/snapshotParcialRepo';
 export * from './repositories/pdvComandasRepo';
 export * from './repositories/comandasFechamentoRepo';
+export * from './repositories/comandasMesaRepo';
 export * from './repositories/deliveryRepo';
 export * from './repositories/deliveryOperacoesRepo';
 export * from './repositories/estoqueRepo';
