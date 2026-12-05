@@ -6,6 +6,8 @@ export interface SupabaseRuntimeConfig {
 }
 
 const STORAGE_KEY_CFG = 'gn360_supabase_cfg';
+const DEFAULT_SUPABASE_URL = 'https://qohqsrgvxwkzsprggkvs.supabase.co';
+const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_QUTqlxAjqoTMHPycoSF02A_wK-EH_MA';
 
 export function getSupabaseConfig(): SupabaseRuntimeConfig {
   const envUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim();
@@ -19,16 +21,17 @@ export function getSupabaseConfig(): SupabaseRuntimeConfig {
     const raw = localStorage.getItem(STORAGE_KEY_CFG);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<SupabaseRuntimeConfig>;
-      return {
-        url: String(parsed.url || '').trim().replace(/\/+$/, ''),
-        anonKey: String(parsed.anonKey || '').trim()
-      };
+      const lsUrl = String(parsed.url || '').trim().replace(/\/+$/, '');
+      const lsKey = String(parsed.anonKey || '').trim();
+      if (lsUrl && lsKey) {
+        return { url: lsUrl, anonKey: lsKey };
+      }
     }
-  } catch {
-    // ignore storage errors
+  } catch (err) {
+    console.warn('[supabaseClient] Falha ao ler configuração local do Supabase:', err);
   }
 
-  return { url: '', anonKey: '' };
+  return { url: DEFAULT_SUPABASE_URL, anonKey: DEFAULT_SUPABASE_ANON_KEY };
 }
 
 export function saveSupabaseConfig(cfg: SupabaseRuntimeConfig): void {
