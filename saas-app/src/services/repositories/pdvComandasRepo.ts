@@ -32,6 +32,11 @@ import {
   calcularDescontoDinheiro,
   distribuirDescontoNosItens
 } from '../../utils/descontoDinheiro';
+import {
+  enfileirarOperacaoOffline,
+  isErroRedeOffline,
+  isNavegadorOnline
+} from '../offlineSyncService';
 
 export async function registrarVendaPdv(
   sessao: SessaoAtiva,
@@ -59,6 +64,20 @@ export async function registrarVendaPdv(
   const podeAlterarValor = perfil === 'ADMIN' || perfil === 'DONO';
 
   if (supaClient) {
+    if (!isNavegadorOnline()) {
+      const off = enfileirarOperacaoOffline(empId, 'REGISTRAR_VENDA_PDV', {
+        itens,
+        formaPagamento,
+        clienteNome,
+        permitirEstoqueNegativo,
+        descontoPct
+      });
+      return {
+        ok: true,
+        msg: '📴 Sem internet: venda salva na fila offline e será sincronizada automaticamente!',
+        pedidoId: off.id
+      };
+    }
     const ids = Array.from(new Set(itens.map((i) => i.produto.id)));
     const { data: prodsDb } = await supaClient
       .from('produtos')
@@ -111,7 +130,23 @@ export async function registrarVendaPdv(
       p_origem: 'Balcão',
       p_operador: sessao.usuario.username
     });
-    if (error) return { ok: false, msg: error.message };
+    if (error) {
+      if (isErroRedeOffline(error.message)) {
+        const off = enfileirarOperacaoOffline(empId, 'REGISTRAR_VENDA_PDV', {
+          itens,
+          formaPagamento,
+          clienteNome,
+          permitirEstoqueNegativo,
+          descontoPct
+        });
+        return {
+          ok: true,
+          msg: '📴 Sem internet: venda salva na fila offline e será sincronizada automaticamente!',
+          pedidoId: off.id
+        };
+      }
+      return { ok: false, msg: error.message };
+    }
     const res = data as { ok: boolean; msg?: string; pedido_id?: string };
     if (res.ok && res.pedido_id) {
       const novoPedBalcao = await gerarProximoIdVendaBalcao(supaClient, empId);
@@ -561,6 +596,17 @@ export async function abrirComandaComItens(
 
   const client = getTenantSupabaseClient(sessao);
   if (client) {
+    if (!isNavegadorOnline()) {
+      enfileirarOperacaoOffline(empId, 'ABRIR_COMANDA', {
+        clienteNome,
+        itens,
+        permitirEstoqueNegativo
+      });
+      return {
+        ok: true,
+        msg: '📴 Sem internet: comanda salva na fila offline e será sincronizada automaticamente!'
+      };
+    }
     if (!ehGenericoCmd) {
       const { data: cmdsExist } = await client
         .from('comandas')
@@ -619,6 +665,17 @@ export async function abrirComandaComItens(
   const nomeFinal = clienteNome.trim() || 'Balcão';
   const aberta = await abrirComanda(sessao, nomeFinal);
   if (!aberta.ok || !aberta.comanda) {
+    if (client && isErroRedeOffline(aberta.msg)) {
+      enfileirarOperacaoOffline(empId, 'ABRIR_COMANDA', {
+        clienteNome,
+        itens,
+        permitirEstoqueNegativo
+      });
+      return {
+        ok: true,
+        msg: '📴 Sem internet: comanda salva na fila offline e será sincronizada automaticamente!'
+      };
+    }
     return aberta;
   }
 

@@ -12,3 +12,4 @@ export * from './repositories/clientesEquipeRepo';
 export * from './repositories/configEmpresaRepo';
 export * from './repositories/indicacoesSaasRepo';
 export * from './repositories/configMasterRepo';
+export * from './offlineReplayRunner';

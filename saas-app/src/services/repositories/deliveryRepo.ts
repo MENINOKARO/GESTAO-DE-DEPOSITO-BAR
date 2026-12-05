@@ -34,6 +34,11 @@ import {
   distribuirDescontoNosItens
 } from '../../utils/descontoDinheiro';
 import {
+  enfileirarOperacaoOffline,
+  isErroRedeOffline,
+  isNavegadorOnline
+} from '../offlineSyncService';
+import {
   registrarOuAcumularTaxaEntregaMotoboy
 } from './financeiroRepo';
 import {
@@ -70,6 +75,16 @@ export async function criarPedidoDelivery(
   const mapaPrecoDel = new Map<string, number>();
 
   if (client) {
+    if (!isNavegadorOnline()) {
+      enfileirarOperacaoOffline(empId, 'CRIAR_PEDIDO_DELIVERY', {
+        dados,
+        permitirEstoqueNegativo
+      });
+      return {
+        ok: true,
+        msg: '📴 Sem internet: pedido salvo na fila offline e será sincronizado automaticamente!'
+      };
+    }
     const { data: delsExist } = await client
       .from('delivery')
       .select('id,pedido,cliente,telefone,status')
@@ -203,7 +218,19 @@ export async function criarPedidoDelivery(
       const retryDel = await client.from('delivery').insert({ ...row, pedido: pedidoNum });
       error = retryDel.error;
     }
-    if (error) return { ok: false, msg: error.message };
+    if (error) {
+      if (isErroRedeOffline(error.message)) {
+        enfileirarOperacaoOffline(empId, 'CRIAR_PEDIDO_DELIVERY', {
+          dados,
+          permitirEstoqueNegativo
+        });
+        return {
+          ok: true,
+          msg: '📴 Sem internet: pedido salvo na fila offline e será sincronizado automaticamente!'
+        };
+      }
+      return { ok: false, msg: error.message };
+    }
 
     await client.from('delivery_itens').insert(
       itensNorm.map((it) => ({

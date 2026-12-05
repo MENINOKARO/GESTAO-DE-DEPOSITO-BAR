@@ -43,7 +43,7 @@ flowchart LR
 ```
 
 ### Modo Dual de Persistência (`SUPABASE` vs. `LOCAL`)
-- **`SUPABASE` (Padrão em Produção):** Todas as leituras e mutações passam por `getTenantSupabaseClient(sessao)` (`supabaseClient.ts`), que injeta `x-session-token` e `x-empresa-id` no cliente Supabase. A atualização da UI combina carregamento inicial (`obterSnapshotUnidade`), atualizações incrementais (`atualizarFatiaSnapshot`) e escuta em tempo real via Supabase Realtime (`postgres_changes`) com fallback de polling a cada `10s`.
+- **`SUPABASE` (Padrão em Produção + Contingência Offline Multiplataforma):** Todas as leituras e mutações passam por `getTenantSupabaseClient(sessao)` (`supabaseClient.ts`), que injeta `x-session-token` e `x-empresa-id` no cliente Supabase. A atualização da UI combina carregamento inicial (`obterSnapshotUnidade` com cache local em `gn360_snapshot_cache_<empresaId>`), atualizações incrementais (`atualizarFatiaSnapshot`) e escuta em tempo real via Supabase Realtime (`postgres_changes`) com fallback de polling a cada `10s`. Em quedas de rede no **Web (PWA `public/sw.js`)**, **Electron (`.exe`)**, **Android (`.apk`)** ou **iOS**, vendas no PDV, abertura de comandas e criação de pedidos Delivery são enfileiradas em `offlineSyncService.ts` (`gn360_offline_outbox_<empresaId>`) e sincronizadas em FIFO via `offlineReplayRunner.ts` assim que a conexão retorna.
 - **`LOCAL` (Fallback Offline / Demonstração):** Quando o Supabase não está configurado ou em modo local, `dataRepository.ts` persiste um objeto `LocalDatabase` serializado em `localStorage`, mantendo compatibilidade funcional básica sem servidor remoto.
 
 ---

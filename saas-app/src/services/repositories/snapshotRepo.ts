@@ -21,6 +21,12 @@ import {
 } from '../sheetBridgeService';
 import { registrarErroOperacional } from '../loggerService';
 import {
+  isErroRedeOffline,
+  isNavegadorOnline,
+  lerSnapshotOfflineCache,
+  salvarSnapshotOfflineCache
+} from '../offlineSyncService';
+import {
   LocalDatabase,
   loadLocalDb
 } from './localDbSeed';
@@ -271,6 +277,10 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
   const client = getTenantSupabaseClient(sessao);
   if (client) {
     const empId = sessao.unidadeAtivaId;
+    if (!isNavegadorOnline()) {
+      const cached = lerSnapshotOfflineCache(empId);
+      if (cached) return cached;
+    }
     const empSuffixUpper = empId.toUpperCase();
     const chavesPermitidasConfig = [
       'SAAS_MASTER_CONFIG',
@@ -381,6 +391,14 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
         .order('data_hora', { ascending: false })
         .limit(200)
     ]);
+
+    if (
+      (empRes.error && isErroRedeOffline(empRes.error.message)) ||
+      (!empRes.data && prodRes.error && isErroRedeOffline(prodRes.error.message))
+    ) {
+      const cached = lerSnapshotOfflineCache(empId);
+      if (cached) return cached;
+    }
 
     const cmdIdsVisiveis = ((cmdRes.data || []) as Array<{ id: string }>).map((c) => c.id);
     const delIdsVisiveis = ((delRes.data || []) as Array<{ id: string }>).map((d) => d.id);
@@ -621,7 +639,9 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
       logs: (logRes.data || []) as LogAuditoria[],
       compras: (cmpRes.data || []) as Compra[]
     };
-    return montarSnapshotLocal(tempDb, sessao, configsExtras);
+    const snapshotFinal = montarSnapshotLocal(tempDb, sessao, configsExtras);
+    salvarSnapshotOfflineCache(empId, snapshotFinal);
+    return snapshotFinal;
   }
 
   const db = loadLocalDb();

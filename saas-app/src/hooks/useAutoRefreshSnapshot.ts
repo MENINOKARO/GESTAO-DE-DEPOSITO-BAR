@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import type { PainelSnapshot, SessaoAtiva } from '../types/domain';
 import { getSupabaseClient } from '../services/supabaseClient';
+import { sincronizarPendenciasOffline } from '../services/dataRepository';
+import { contarOperacoesOffline, isNavegadorOnline } from '../services/offlineSyncService';
 import { localFolderService, salvarArquivoNaPastaLocal } from '../services/localFolderService';
 import { acordarEvolutionServer } from '../services/whatsappEvolutionService';
 import { registrarErroOperacional } from '../services/loggerService';
@@ -118,9 +120,27 @@ export function useAutoRefreshSnapshot({
     window.addEventListener('focus', onFocusOrVisible);
     document.addEventListener('visibilitychange', onFocusOrVisible);
 
+    const tentarSincronizarOutbox = async () => {
+      if (!isNavegadorOnline() || contarOperacoesOffline(sessao.unidadeAtivaId) === 0) return;
+      try {
+        const res = await sincronizarPendenciasOffline(sessao);
+        if (res.sincronizados > 0) {
+          await carregarDados(sessao, true);
+        }
+      } catch (err) {
+        registrarErroOperacional('useAutoRefreshSnapshot.sincronizarOutbox', err, { empresaId: sessao.unidadeAtivaId }, 'aviso');
+      }
+    };
+
+    const onOnline = () => {
+      void tentarSincronizarOutbox();
+    };
+    window.addEventListener('online', onOnline);
+
     // Fallback leve a cada 10s caso alguma tabela não tenha Realtime habilitado no Supabase
     const fastInterval = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
+        void tentarSincronizarOutbox();
         void carregarDados(sessao, true);
       }
     }, 10000);
@@ -128,6 +148,7 @@ export function useAutoRefreshSnapshot({
     return () => {
       if (debounceTimer) clearTimeout(debounceTimer);
       window.removeEventListener('focus', onFocusOrVisible);
+      window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
       window.clearInterval(fastInterval);
       if (client && channel) {

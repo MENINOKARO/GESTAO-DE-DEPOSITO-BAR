@@ -10,6 +10,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import type { SessaoAtiva, StatusSync } from '../types/domain';
+import { contarOperacoesOffline, isNavegadorOnline } from '../services/offlineSyncService';
 
 interface HeaderProps {
   sessao: SessaoAtiva;
@@ -49,6 +50,26 @@ export function Header({
   const [horaAtual, setHoraAtual] = useState(() =>
     new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
   );
+  const [online, setOnline] = useState(() => isNavegadorOnline());
+  const [pendentesOffline, setPendentesOffline] = useState(() =>
+    contarOperacoesOffline(sessao.unidadeAtivaId)
+  );
+
+  useEffect(() => {
+    const atualizarRede = () => {
+      setOnline(isNavegadorOnline());
+      setPendentesOffline(contarOperacoesOffline(sessao.unidadeAtivaId));
+    };
+    atualizarRede();
+    window.addEventListener('online', atualizarRede);
+    window.addEventListener('offline', atualizarRede);
+    window.addEventListener('gn360:offline-outbox-changed', atualizarRede);
+    return () => {
+      window.removeEventListener('online', atualizarRede);
+      window.removeEventListener('offline', atualizarRede);
+      window.removeEventListener('gn360:offline-outbox-changed', atualizarRede);
+    };
+  }, [sessao.unidadeAtivaId]);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -148,6 +169,28 @@ export function Header({
                 : 'Abrir Planilha / Drive'}
             </span>
           </a>
+        )}
+
+        {(!online || pendentesOffline > 0) && (
+          <div
+            className="status-chip"
+            style={{
+              background: online ? 'rgba(245, 158, 11, 0.16)' : 'rgba(239, 68, 68, 0.16)',
+              borderColor: online ? '#f59e0b' : '#ef4444',
+              color: online ? '#fde68a' : '#fca5a5'
+            }}
+            title={
+              online
+                ? `${pendentesOffline} operação(ões) aguardando sincronização com a nuvem`
+                : 'Modo contingência offline ativo — vendas serão sincronizadas ao reconectar'
+            }
+          >
+            <span>
+              {!online
+                ? `📴 Offline${pendentesOffline > 0 ? ` (${pendentesOffline})` : ''}`
+                : `⏳ Sincronizando (${pendentesOffline})`}
+            </span>
+          </div>
         )}
 
         <div className="status-chip" title="Horário local ao vivo">
