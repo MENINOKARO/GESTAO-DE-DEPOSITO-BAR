@@ -1706,6 +1706,102 @@ function migrarTudoPlanilhaParaSupabase(silencioso) {
 // ⬇️ SINCRONIZAÇÃO REVERSA (SUPABASE ➔ PLANILHA GOOGLE SHEETS)
 // ====================================================================
 
+function garantirEstruturaAbasPlanilhaEspelho_(ss) {
+  if (!ss) return;
+  const schemas = [
+    { nome: 'CONFIG', headers: ['CHAVE', 'VALOR'] },
+    {
+      nome: 'PRODUTOS',
+      headers: [
+        'Nome', 'Categoria', 'Marca', 'Volume', 'Preço Venda', 'Estoque Mínimo',
+        'Custo Médio', 'Unidade', 'Código', 'Ativo', 'ID', 'Estoque Atual', 'Data Validade'
+      ]
+    },
+    { nome: 'ESTOQUE', headers: ['Produto', 'Quantidade Atual', 'Estoque Mínimo', 'Status', 'Observação'] },
+    {
+      nome: 'CLIENTES',
+      headers: [
+        'Nome', 'Telefone', 'Endereço', 'Limite Fiado', 'Saldo Devedor',
+        'Status', 'Observação', 'TELEGRAM_CHAT_ID', 'NOTA_MEDIA', 'TOTAL_AVALIACOES'
+      ]
+    },
+    { nome: 'MOTOBOYS', headers: ['ID', 'NOME', 'APELIDO', 'VEICULO', 'PLACA', 'TELEFONE', 'ATIVO'] },
+    { nome: 'COMANDAS', headers: ['Pedido', 'Data Abertura', 'Cliente', 'Origem', 'Status'] },
+    { nome: 'COMANDA_ITENS', headers: ['Pedido', 'Produto', 'Quantidade', 'Preço Unitário', 'Subtotal'] },
+    {
+      nome: 'DELIVERY',
+      headers: [
+        'Pedido', 'Data/Hora', 'Cliente', 'Itens', 'Qtd Total', 'Total',
+        'Forma Pagamento', 'Status', 'Entregador', 'Endereço', 'ID_PEDIDO', 'STATUS_PIX', 'COMPROVANTE_PIX'
+      ]
+    },
+    { nome: 'DELIVERY_ITENS', headers: ['Pedido', 'Produto', 'Quantidade', 'Preço Unitário', 'Subtotal', 'ID_DELIVERY'] },
+    { nome: 'VENDAS', headers: ['Data/Hora', 'Produto', 'Quantidade', 'Valor Total', 'Forma Pagamento', 'Origem', 'Referência'] },
+    { nome: 'CAIXA', headers: ['Data/Hora', 'Tipo', 'Valor', 'Forma Pagamento', 'Origem', 'Descrição'] },
+    {
+      nome: 'CONTAS_A_PAGAR',
+      headers: ['ID', 'Fornecedor / Descrição', 'Valor', 'Forma Pagamento', 'Vencimento', 'Status', 'Data Pagamento']
+    },
+    {
+      nome: 'CONTAS_A_RECEBER',
+      headers: [
+        'ID', 'Origem', 'Comanda / Ref', 'Cliente', 'Valor Total',
+        'Valor Pago', 'Saldo em Aberto', 'Forma Pagamento', 'Status', 'Data'
+      ]
+    },
+    {
+      nome: 'COMPRAS',
+      headers: [
+        'Data/Hora', 'Produto', 'Quantidade', 'Valor Total', 'Fornecedor',
+        'Custo Unitário', 'Forma Pagamento', 'ID_COMPRA', 'Nota Fiscal'
+      ]
+    },
+    {
+      nome: 'USUARIOS',
+      headers: [
+        'ID', 'Nome', 'Email', 'Senha Hash', 'Perfil', 'Ativo',
+        'Atualizado Em', 'Último Acesso', 'TELEGRAM_CHAT_ID', 'WHATSAPP_ID'
+      ]
+    },
+    {
+      nome: 'CONFERENCIA_CAIXA',
+      headers: ['Protocolo', 'Data/Hora', 'Entradas', 'Saídas', 'Saldo', 'Operador', 'Observações']
+    },
+    {
+      nome: 'FECHAMENTO_FISCAL',
+      headers: ['Protocolo', 'Mês Ref', 'Faturamento', 'Custos', 'Data Fechamento', 'Lucro Líquido']
+    }
+  ];
+
+  schemas.forEach(cfg => {
+    let sh = ss.getSheetByName(cfg.nome);
+    if (!sh) {
+      sh = ss.insertSheet(cfg.nome);
+    }
+    if (sh.getLastRow() === 0) {
+      sh.getRange(1, 1, 1, cfg.headers.length).setValues([cfg.headers]);
+    }
+    const hdrRange = sh.getRange(1, 1, 1, cfg.headers.length);
+    hdrRange
+      .setBackground('#1e293b')
+      .setFontColor('#ffffff')
+      .setFontWeight('bold')
+      .setFontSize(10)
+      .setHorizontalAlignment('center')
+      .setVerticalAlignment('middle')
+      .setBorder(true, true, true, true, true, true, '#cbd5e1', SpreadsheetApp.BorderStyle.SOLID);
+    sh.setFrozenRows(1);
+    sh.setRowHeight(1, 28);
+  });
+
+  ['Página1', 'Sheet1'].forEach(nomePadrao => {
+    const shPadrao = ss.getSheetByName(nomePadrao);
+    if (shPadrao && ss.getSheets().length > 1 && shPadrao.getLastRow() === 0) {
+      ss.deleteSheet(shPadrao);
+    }
+  });
+}
+
 function sincronizarSupabaseParaPlanilha(silencioso, ssOverride) {
   const lock = LockService.getScriptLock();
   const acquired = lock.tryLock(25000);
@@ -1718,6 +1814,7 @@ function sincronizarSupabaseParaPlanilha(silencioso, ssOverride) {
 
   try {
     const ss = ssOverride || SpreadsheetApp.getActive();
+    garantirEstruturaAbasPlanilhaEspelho_(ss);
     const empId = obterEmpresaId();
     const atualizados = {
       config: 0,
@@ -3726,8 +3823,9 @@ function criarPlanilhaEmpresaWebApp(payload) {
     });
   }
 
-  // Popula as abas da planilha recém-criada com os dados atuais do Supabase
+  // Garante todas as abas oficiais com cabeçalhos e formatação padrão, e popula com dados do Supabase
   try {
+    garantirEstruturaAbasPlanilhaEspelho_(ss);
     PropertiesService.getScriptProperties().setProperty('EMPRESA_ID_ATUAL', empId);
     sincronizarSupabaseParaPlanilha(true, ss);
   } catch (eSync) {
