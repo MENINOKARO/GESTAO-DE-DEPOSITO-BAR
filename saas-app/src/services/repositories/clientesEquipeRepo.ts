@@ -440,31 +440,98 @@ export async function alternarStatusUsuario(
   sessao: SessaoAtiva,
   usuarioAlvo: Usuario
 ): Promise<{ ok: boolean; msg: string }> {
-  if (usuarioAlvo.perfil === 'ADMIN') {
+  const isAdmin = String(sessao.usuario.perfil || '').trim().toUpperCase() === 'ADMIN';
+  if (usuarioAlvo.id === sessao.usuario.id) {
+    return { ok: false, msg: 'Você não pode bloquear o seu próprio usuário.' };
+  }
+  if (!isAdmin && usuarioAlvo.perfil === 'ADMIN') {
     return { ok: false, msg: 'O administrador técnico único não pode ser bloqueado.' };
   }
   const novoStatus = !usuarioAlvo.ativo;
-  const empId = sessao.unidadeAtivaId;
+  const targetEmpId = isAdmin
+    ? usuarioAlvo.empresa_id || sessao.unidadeAtivaId
+    : sessao.unidadeAtivaId;
 
   const client = getTenantSupabaseClient(sessao);
   if (client) {
-    const { error } = await client
+    const { data: updatedRows, error } = await client
       .from('usuarios')
       .update({ ativo: novoStatus })
       .eq('id', usuarioAlvo.id)
-      .eq('empresa_id', empId);
+      .eq('empresa_id', targetEmpId)
+      .select('id');
     if (error) return { ok: false, msg: error.message };
+    if (!updatedRows || updatedRows.length === 0) {
+      return { ok: false, msg: 'Nenhum usuário foi atualizado. Verifique permissões ou empresa.' };
+    }
+
+    if (!novoStatus) {
+      try {
+        const { error: errSess } = await client
+          .from('sessoes')
+          .delete()
+          .eq('usuario_id', usuarioAlvo.id);
+        if (errSess) {
+          registrarErroOperacional(
+            'clientesEquipeRepo.alternarStatusUsuario.revogarSessoes',
+            errSess,
+            { empresaId: targetEmpId, usuarioId: usuarioAlvo.id },
+            'aviso'
+          );
+        }
+      } catch (err) {
+        registrarErroOperacional(
+          'clientesEquipeRepo.alternarStatusUsuario.revogarSessoes',
+          err,
+          { empresaId: targetEmpId, usuarioId: usuarioAlvo.id },
+          'aviso'
+        );
+      }
+    }
+
+    try {
+      await client.from('auditoria_logs').insert({
+        id: gerarId('AUD'),
+        empresa_id: targetEmpId,
+        data_hora: new Date().toISOString(),
+        usuario: sessao.usuario.username,
+        acao: novoStatus ? 'USUARIO_ATIVADO' : 'USUARIO_BLOQUEADO',
+        detalhes: `${usuarioAlvo.nome} (@${usuarioAlvo.username})`,
+        canal: 'WEB'
+      });
+    } catch (err) {
+      registrarErroOperacional(
+        'clientesEquipeRepo.alternarStatusUsuario.auditoria',
+        err,
+        { empresaId: targetEmpId, usuarioId: usuarioAlvo.id },
+        'aviso'
+      );
+    }
+
     notificarPlanilhaPosMutacao(sessao);
-    return { ok: true, msg: `Usuário ${novoStatus ? 'ativado' : 'desativado'}.` };
+    return {
+      ok: true,
+      msg: novoStatus
+        ? `Usuário ${usuarioAlvo.nome} ativado.`
+        : `Usuário ${usuarioAlvo.nome} bloqueado e sessões encerradas.`
+    };
   }
 
   const db = loadLocalDb();
-  const u = db.usuarios.find((x) => x.id === usuarioAlvo.id && x.empresa_id === empId);
-  if (u) {
-    u.ativo = novoStatus;
-    saveLocalDb(db);
+  const u = db.usuarios.find((x) => x.id === usuarioAlvo.id && x.empresa_id === targetEmpId);
+  if (!u) {
+    return { ok: false, msg: 'Nenhum usuário foi atualizado. Verifique permissões ou empresa.' };
   }
-  return { ok: true, msg: `Usuário ${novoStatus ? 'ativado' : 'desativado'}.` };
+  u.ativo = novoStatus;
+  appendLocalLog(
+    db,
+    targetEmpId,
+    sessao.usuario.username,
+    novoStatus ? 'USUARIO_ATIVADO' : 'USUARIO_BLOQUEADO',
+    `${u.nome} (@${u.username})`
+  );
+  saveLocalDb(db);
+  return { ok: true, msg: `Usuário ${u.nome} ${novoStatus ? 'ativado' : 'bloqueado'}.` };
 }
 
 

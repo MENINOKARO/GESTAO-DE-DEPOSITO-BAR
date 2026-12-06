@@ -74,6 +74,7 @@ export function SuporteRemotoPanel({ m }: { m: AdminMasterState }) {
                 style={{ minWidth: 250 }}
               >
                 <option value="">-- Selecione uma empresa --</option>
+                <option value="__TODAS__">🌐 Todas as empresas</option>
                 <option value="__ADMIN__">🛡️ Administrador Técnico (Sistema)</option>
                 {(dados?.empresas || []).map((e) => (
                   <option key={e.id} value={e.id}>
@@ -160,7 +161,7 @@ export function SuporteRemotoPanel({ m }: { m: AdminMasterState }) {
                           >
                             Editar / Senha
                           </button>
-                          {u.perfil !== 'ADMIN' && (
+                          {u.id !== sessao.usuario.id && (
                             <button
                               type="button"
                               className={`btn btn-xs ${u.ativo ? 'btn-danger' : 'btn-success'}`}

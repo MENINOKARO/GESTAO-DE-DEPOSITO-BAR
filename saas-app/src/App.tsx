@@ -174,6 +174,14 @@ export function App() {
       if (!silencioso) setSincronizando(true);
       try {
         const snap = await obterSnapshotUnidade(sessaoAlvo);
+        const meuUsuario = (snap.usuarios || []).find((u) => u.id === sessaoAlvo.usuario.id);
+        if (meuUsuario && meuUsuario.ativo === false) {
+          limparSessaoLocal();
+          setSessao(null);
+          setSnapshot(null);
+          notify('Seu usuário foi bloqueado pelo administrador.', 'error');
+          return;
+        }
         setSnapshot(snap);
         void obterConfigMasterSaasPublica(sessaoAlvo)
           .then(setConfigMasterPublica)

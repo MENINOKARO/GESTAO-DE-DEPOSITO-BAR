@@ -245,7 +245,9 @@ export function useAdminMaster({ sessao, onNotify, onSessaoAtualizada, onAcessar
     if (!filtroEmpUsr) return [];
     const q = buscaUsr.trim().toLowerCase();
     return (dados?.usuarios || []).filter((u) => {
-      if (filtroEmpUsr === '__ADMIN__') {
+      if (filtroEmpUsr === '__TODAS__') {
+        // Exibe todos os usuários de todas as empresas
+      } else if (filtroEmpUsr === '__ADMIN__') {
         if (u.perfil !== 'ADMIN') return false;
       } else if (u.empresa_id !== filtroEmpUsr || u.perfil === 'ADMIN') {
         return false;
