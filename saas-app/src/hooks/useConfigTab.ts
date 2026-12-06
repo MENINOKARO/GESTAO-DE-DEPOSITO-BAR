@@ -8,7 +8,8 @@ import {
 import { detectarChatIdTelegram, obterInfoBotTelegram, testarTelegramEmpresa } from '../services/telegramService';
 import {
   acordarEvolutionServer, criarOuConectarInstanciaEvolution,
-  enviarTesteWhatsAppEvolution, obterEstadoConexaoEvolution, registrarWebhookTelegramBotPedidos
+  enviarTesteWhatsAppEvolution, obterEstadoConexaoEvolution,
+  registrarWebhookTelegramBotPedidos, resetarInstanciaEvolution
 } from '../services/whatsappEvolutionService';
 import { conectarGoogleDriveOAuth, getGoogleClientId, saveGoogleClientId } from '../services/googleDriveMirrorService';
 import {
@@ -203,6 +204,26 @@ export function useConfigTab({
     setBusy(true);
     try {
       const res = await criarOuConectarInstanciaEvolution(
+        { url: evoUrl, instance: evoInstance, apiKey: evoApiKey },
+        emp.id
+      );
+      setEvoConectado(Boolean(res.conectado));
+      setEvoQrBase64(res.qrcodeBase64 || '');
+      onNotify(res.msg, res.ok ? 'success' : 'warning');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleResetarSessaoWhatsAppEvolution() {
+    localStorage.setItem(`gn360_evo_url_${emp.id}`, evoUrl.trim());
+    localStorage.setItem(`gn360_evo_inst_${emp.id}`, evoInstance.trim());
+    localStorage.setItem(`gn360_evo_key_${emp.id}`, evoApiKey.trim());
+    setBusy(true);
+    setEvoConectado(false);
+    setEvoQrBase64('');
+    try {
+      const res = await resetarInstanciaEvolution(
         { url: evoUrl, instance: evoInstance, apiKey: evoApiKey },
         emp.id
       );
@@ -515,7 +536,7 @@ export function useConfigTab({
   }
 
   return {
-    sessao, snapshot, onNotify, onRefreshSyncStatus, onUnidadesAtualizadas, onAtualizarDados, emp, extras, isAdmin, isDonoOuAdmin, nome, setNome, donoNome, setDonoNome, cnpj, setCnpj, telefone, setTelefone, endereco, setEndereco, cidade, setCidade, instagramEmp, setInstagramEmp, facebookEmp, setFacebookEmp, chavePix, setChavePix, tipoChavePix, handleSelecionarTipoChavePix, telegramToken, setTelegramToken, telegramChatId, setTelegramChatId, telegramDirtyRef, empresaDirtyRef, driveUrl, setDriveUrl, spreadsheetUrl, setSpreadsheetUrl, webappUrl, setWebappUrl, permitirEstoqueNegativo, setPermitirEstoqueNegativo, autoRefresh, setAutoRefresh, intervaloRefreshMin, setIntervaloRefreshMin, backupAuto, setBackupAuto, taxaDeliveryPadrao, setTaxaDeliveryPadrao, descontoMaximoDinheiroInput, setDescontoMaximoDinheiroInput, normalizarPercentualDescontoInput, logoUrl, setLogoUrl, supaUrl, setSupaUrl, supaKey, setSupaKey, configMasterPublica, qrTelegramDataUrl, linkBotTelegram, googleClientId, setGoogleClientId, larguraTermica, setLarguraTermica, autoPrintDelivery, setAutoPrintDelivery, evoUrl, setEvoUrl, evoInstance, setEvoInstance, evoApiKey, setEvoApiKey, evoQrBase64, evoConectado, tipoUnidade, setTipoUnidade, nomeNovaUnidade, setNomeNovaUnidade, copiarProdutos, setCopiarProdutos, copiarClientes, setCopiarClientes, busy, handleConectarWhatsAppEvolution, handleTestarWhatsAppEvolution, handleAtivarBotPedidosTelegram, handleGerarQrTelegram, handleDetectarChatId, handleConectarGoogleDriveDireto, handleCriarPlanilhaEspelhoSemOAuth, handleSalvarEmpresa, handleSincronizarBridgeAgora, handleTestarTelegram, handleSalvarETestarSupabase, handleCopiarSchemaSql, handleCriarUnidade
+    sessao, snapshot, onNotify, onRefreshSyncStatus, onUnidadesAtualizadas, onAtualizarDados, emp, extras, isAdmin, isDonoOuAdmin, nome, setNome, donoNome, setDonoNome, cnpj, setCnpj, telefone, setTelefone, endereco, setEndereco, cidade, setCidade, instagramEmp, setInstagramEmp, facebookEmp, setFacebookEmp, chavePix, setChavePix, tipoChavePix, handleSelecionarTipoChavePix, telegramToken, setTelegramToken, telegramChatId, setTelegramChatId, telegramDirtyRef, empresaDirtyRef, driveUrl, setDriveUrl, spreadsheetUrl, setSpreadsheetUrl, webappUrl, setWebappUrl, permitirEstoqueNegativo, setPermitirEstoqueNegativo, autoRefresh, setAutoRefresh, intervaloRefreshMin, setIntervaloRefreshMin, backupAuto, setBackupAuto, taxaDeliveryPadrao, setTaxaDeliveryPadrao, descontoMaximoDinheiroInput, setDescontoMaximoDinheiroInput, normalizarPercentualDescontoInput, logoUrl, setLogoUrl, supaUrl, setSupaUrl, supaKey, setSupaKey, configMasterPublica, qrTelegramDataUrl, linkBotTelegram, googleClientId, setGoogleClientId, larguraTermica, setLarguraTermica, autoPrintDelivery, setAutoPrintDelivery, evoUrl, setEvoUrl, evoInstance, setEvoInstance, evoApiKey, setEvoApiKey, evoQrBase64, evoConectado, tipoUnidade, setTipoUnidade, nomeNovaUnidade, setNomeNovaUnidade, copiarProdutos, setCopiarProdutos, copiarClientes, setCopiarClientes, busy, handleConectarWhatsAppEvolution, handleResetarSessaoWhatsAppEvolution, handleTestarWhatsAppEvolution, handleAtivarBotPedidosTelegram, handleGerarQrTelegram, handleDetectarChatId, handleConectarGoogleDriveDireto, handleCriarPlanilhaEspelhoSemOAuth, handleSalvarEmpresa, handleSincronizarBridgeAgora, handleTestarTelegram, handleSalvarETestarSupabase, handleCopiarSchemaSql, handleCriarUnidade
   };
 }
 export type ConfigTabState = ReturnType<typeof useConfigTab>;

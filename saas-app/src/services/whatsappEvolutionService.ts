@@ -78,11 +78,48 @@ async function reiniciarInstanciaEvolution(
   try {
     await fetchComTimeout(
       `${baseUrl}/instance/restart/${encodeURIComponent(instance)}`,
-      { method: 'POST', headers: { apikey: apiKey } },
+      { method: 'PUT', headers: { apikey: apiKey } },
       12000
     );
   } catch (err) {
     console.warn('[whatsappEvolutionService] Falha ao reiniciar instância Evolution:', err);
+  }
+}
+
+export async function resetarInstanciaEvolution(
+  cfg: EvolutionEmpresaConfig,
+  empresaId: string
+): Promise<{ ok: boolean; qrcodeBase64?: string; conectado?: boolean; msg: string }> {
+  const baseUrl = cfg.url.trim().replace(/\/+$/, '');
+  const instance = cfg.instance.trim();
+  const apiKey = cfg.apiKey.trim();
+  if (!baseUrl || !instance || !apiKey) {
+    return { ok: false, msg: 'Informe URL da Evolution API, Nome da Instância e API Key.' };
+  }
+
+  try {
+    await acordarEvolutionServer(baseUrl, apiKey);
+    await fetchComTimeout(
+      `${baseUrl}/instance/logout/${encodeURIComponent(instance)}`,
+      { method: 'DELETE', headers: { apikey: apiKey } },
+      12000
+    ).catch((err) => {
+      console.warn('[whatsappEvolutionService] logout antes do reset:', err);
+      return null;
+    });
+    await fetchComTimeout(
+      `${baseUrl}/instance/delete/${encodeURIComponent(instance)}`,
+      { method: 'DELETE', headers: { apikey: apiKey } },
+      12000
+    ).catch((err) => {
+      console.warn('[whatsappEvolutionService] delete antes do reset:', err);
+      return null;
+    });
+    await new Promise((r) => setTimeout(r, 1200));
+    return await criarOuConectarInstanciaEvolution(cfg, empresaId);
+  } catch (err) {
+    console.warn('[whatsappEvolutionService] Erro ao resetar instância Evolution:', err);
+    return { ok: false, msg: 'Erro ao resetar sessão na Evolution API.' };
   }
 }
 

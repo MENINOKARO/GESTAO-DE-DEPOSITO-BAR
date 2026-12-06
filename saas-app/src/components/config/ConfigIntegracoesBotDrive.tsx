@@ -42,6 +42,7 @@ export function ConfigIntegracoesBotDrive({ cfg }: { cfg: ConfigTabState }) {
     evoConectado,
     busy,
     handleConectarWhatsAppEvolution,
+    handleResetarSessaoWhatsAppEvolution,
     handleTestarWhatsAppEvolution,
     handleAtivarBotPedidosTelegram,
     handleGerarQrTelegram,
@@ -167,6 +168,9 @@ export function ConfigIntegracoesBotDrive({ cfg }: { cfg: ConfigTabState }) {
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <button type="button" className="btn btn-xs btn-primary" disabled={busy} onClick={() => void handleConectarWhatsAppEvolution()}>
                 <QrCode size={12} /> Gerar QR Code WhatsApp
+              </button>
+              <button type="button" className="btn btn-xs btn-warning" disabled={busy} onClick={() => void handleResetarSessaoWhatsAppEvolution()}>
+                Resetar Sessão
               </button>
               <button type="button" className="btn btn-xs btn-success" disabled={busy} onClick={() => void handleTestarWhatsAppEvolution()}>
                 <Send size={12} /> Testar WhatsApp
