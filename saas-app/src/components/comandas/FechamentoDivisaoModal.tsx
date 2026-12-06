@@ -1,12 +1,14 @@
 import {
   CheckCircle2,
   DollarSign,
+  Printer,
   X
 } from 'lucide-react';
 import {
   formatarDataHoraBr,
   formatarMoeda
 } from '../../utils/formatters';
+import { imprimirPreviaContaComanda } from '../../services/thermalPrintService';
 import {
   NumberStepper
 } from '../NumberStepper';
@@ -90,8 +92,15 @@ export function FechamentoDivisaoModal({ cm }: { cm: ComandasState }) {
               </div>
             </div>
 
-            <div style={{ fontSize: 12.5, marginBottom: 12, color: 'var(--text-muted)' }}>
-              Cliente: <strong style={{ color: '#f8fafc' }}>{comandaFechar.cliente}</strong>
+            <div style={{ fontSize: 12.5, marginBottom: 12, color: 'var(--text-muted)', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+              {comandaFechar.mesa && (
+                <span>
+                  Mesa: <strong style={{ color: '#c4b5fd' }}>🪑 {comandaFechar.mesa}</strong>
+                </span>
+              )}
+              <span>
+                Cliente: <strong style={{ color: '#f8fafc' }}>{comandaFechar.cliente}</strong>
+              </span>
             </div>
 
             {obterPagamentosComanda(comandaFechar).length > 0 && (
@@ -373,27 +382,65 @@ export function FechamentoDivisaoModal({ cm }: { cm: ComandasState }) {
               </>
             )}
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap', paddingTop: 10, borderTop: '1px solid var(--border-subtle)' }}>
-              <button type="button" className="btn" onClick={() => setComandaFecharId(null)}>
-                Cancelar
-              </button>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', paddingTop: 10, borderTop: '1px solid var(--border-subtle)' }}>
               <button
                 type="button"
-                className="btn btn-primary"
-                disabled={busy || !isParcialValido}
-                onClick={() => void handleExecutarPagamentoComanda(false)}
+                className="btn"
+                disabled={busy}
+                onClick={() => {
+                  const taxa10Efetiva =
+                    taxaServicoNum > 0
+                      ? taxaServicoNum
+                      : Number((saldoModalFechar * 0.1).toFixed(2));
+                  const descontoEfetivo = podeAplicarDescontoComanda ? descontoInfoComanda.descontoValor : 0;
+                  const totalPrevia = Number(
+                    Math.max(0, saldoModalFechar - descontoEfetivo + taxa10Efetiva).toFixed(2)
+                  );
+                  imprimirPreviaContaComanda(
+                    {
+                      pedido: comandaFechar.pedido,
+                      cliente: comandaFechar.cliente,
+                      mesa: comandaFechar.mesa,
+                      itens: comandaFechar.itens,
+                      totalConsumo: comandaFechar.total,
+                      jaPago: comandaFechar.pago,
+                      saldoDevedor: saldoModalFechar,
+                      taxaServico10: taxa10Efetiva,
+                      descontoValor: descontoEfetivo,
+                      totalPagar: totalPrevia,
+                      vendedorNome: sessao.usuario.nome
+                    },
+                    empresa
+                  );
+                  onNotify(`Prévia da conta #${comandaFechar.pedido} enviada para impressão!`, 'info');
+                }}
+                title="Imprimir extrato de conferência com consumo e taxa de serviço (10%)"
               >
-                <DollarSign size={14} /> Registrar Pagamento Parcial
-                {isParcialValido ? ` (${formatarMoeda(valParcialEfetivo)})` : ''}
+                <Printer size={14} /> Imprimir Prévia da Conta (10%)
               </button>
-              <button
-                type="button"
-                className="btn btn-success"
-                disabled={busy || valModalFecharNum <= 0}
-                onClick={() => void handleExecutarPagamentoComanda(true)}
-              >
-                <CheckCircle2 size={14} /> Quitar Comanda Integral
-              </button>
+
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginLeft: 'auto' }}>
+                <button type="button" className="btn" onClick={() => setComandaFecharId(null)}>
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={busy || !isParcialValido}
+                  onClick={() => void handleExecutarPagamentoComanda(false)}
+                >
+                  <DollarSign size={14} /> Registrar Pagamento Parcial
+                  {isParcialValido ? ` (${formatarMoeda(valParcialEfetivo)})` : ''}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-success"
+                  disabled={busy || valModalFecharNum <= 0}
+                  onClick={() => void handleExecutarPagamentoComanda(true)}
+                >
+                  <CheckCircle2 size={14} /> Quitar Comanda Integral
+                </button>
+              </div>
             </div>
           </div>
         </div>

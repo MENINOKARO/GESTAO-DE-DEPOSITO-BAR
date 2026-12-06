@@ -857,6 +857,101 @@ export function imprimirCupomTermicoComanda(
   imprimirHtmlTermico(html, lar, `Comanda #${dados.pedido}`, txt);
 }
 
+export function imprimirPreviaContaComanda(
+  dados: {
+    pedido: string;
+    cliente: string;
+    mesa?: string;
+    itens: Array<{ produto_nome: string; quantidade: number; preco_unitario: number; subtotal: number }>;
+    totalConsumo: number;
+    jaPago: number;
+    saldoDevedor: number;
+    taxaServico10: number;
+    descontoValor?: number;
+    totalPagar: number;
+    vendedorNome?: string;
+  },
+  empresa: Pick<Empresa, 'id' | 'nome'> & Partial<Pick<Empresa, 'telefone' | 'endereco' | 'cidade' | 'cnpj' | 'chave_pix'>>,
+  largura?: LarguraBobinaTermica
+): void {
+  const lar = largura || getLarguraTermicaEmpresa(empresa.id);
+  const btStatus = getStatusImpressoraBluetooth();
+  const linhaSep = lar === '58mm' ? '--------------------------------' : '------------------------------------------';
+  const cab = buildCabecalhoEmpresa(empresa);
+  const rod = buildRodapeMaster(empresa.id);
+  const desconto = Number(dados.descontoValor) || 0;
+
+  const txt = [
+    ...cab.linhasTxt,
+    linhaSep,
+    `PREVIA DA CONTA - COMANDA #${dados.pedido}`,
+    'CONFERENCIA DE MESA (SEM VALOR FISCAL)',
+    formatarDataHoraBr(new Date().toISOString()),
+    dados.mesa ? `Mesa: ${dados.mesa}` : '',
+    `Cliente: ${dados.cliente}`,
+    dados.vendedorNome ? `Atendente: ${dados.vendedorNome}` : '',
+    linhaSep,
+    ...dados.itens.map(
+      (it) => `${it.quantidade}x ${it.produto_nome} (${formatarMoeda(it.preco_unitario)}) - ${formatarMoeda(it.subtotal)}`
+    ),
+    linhaSep,
+    `Subtotal Consumo: ${formatarMoeda(dados.totalConsumo)}`,
+    dados.jaPago > 0 ? `(-) Ja Pago: ${formatarMoeda(dados.jaPago)}` : '',
+    dados.jaPago > 0 ? `Saldo Consumo: ${formatarMoeda(dados.saldoDevedor)}` : '',
+    dados.taxaServico10 > 0 ? `(+) Taxa Servico (10%): ${formatarMoeda(dados.taxaServico10)}` : '',
+    desconto > 0 ? `(-) Desconto: ${formatarMoeda(desconto)}` : '',
+    `TOTAL A PAGAR: ${formatarMoeda(dados.totalPagar)}`,
+    linhaSep,
+    ...rod.linhasTxt
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const itensHtml = dados.itens
+    .map(
+      (it) =>
+        `<div class="row"><span>${it.quantidade}x ${escHtml(it.produto_nome)}</span><span>${escHtml(
+          formatarMoeda(it.subtotal)
+        )}</span></div>`
+    )
+    .join('');
+
+  const html = `
+    ${cab.html}
+    <div class="sep"></div>
+    <div class="center bold">PRÉVIA DA CONTA — COMANDA #${escHtml(dados.pedido)}</div>
+    <div class="center" style="font-size:10px;">CONFERÊNCIA DE MESA (SEM VALOR FISCAL)</div>
+    <div class="center">${escHtml(formatarDataHoraBr(new Date().toISOString()))}</div>
+    <div class="sep"></div>
+    ${dados.mesa ? `<div><span class="bold">Mesa:</span> ${escHtml(dados.mesa)}</div>` : ''}
+    <div><span class="bold">Cliente:</span> ${escHtml(dados.cliente)}</div>
+    ${dados.vendedorNome ? `<div><span class="bold">Atendente:</span> ${escHtml(dados.vendedorNome)}</div>` : ''}
+    <div class="sep"></div>
+    <div class="bold">CONSUMO</div>
+    ${itensHtml || '<div>Sem itens</div>'}
+    <div class="sep"></div>
+    <div class="row"><span>Subtotal Consumo:</span><span>${escHtml(formatarMoeda(dados.totalConsumo))}</span></div>
+    ${dados.jaPago > 0 ? `<div class="row"><span>(-) Já Pago:</span><span>-${escHtml(formatarMoeda(dados.jaPago))}</span></div>` : ''}
+    ${dados.jaPago > 0 ? `<div class="row"><span>Saldo Consumo:</span><span>${escHtml(formatarMoeda(dados.saldoDevedor))}</span></div>` : ''}
+    ${dados.taxaServico10 > 0 ? `<div class="row"><span>(+) Taxa Serviço (10%):</span><span>${escHtml(formatarMoeda(dados.taxaServico10))}</span></div>` : ''}
+    ${desconto > 0 ? `<div class="row"><span>(-) Desconto:</span><span>-${escHtml(formatarMoeda(desconto))}</span></div>` : ''}
+    <div class="row big"><span>TOTAL A PAGAR:</span><span>${escHtml(formatarMoeda(dados.totalPagar))}</span></div>
+    <div class="sep"></div>
+    ${rod.html}
+  `;
+
+  if (btStatus.conectada) {
+    void enviarEscPosDireto(txt, lar).then((res) => {
+      if (!res.ok) {
+        imprimirHtmlTermico(html, lar, `Prévia Comanda #${dados.pedido}`, txt);
+      }
+    });
+    return;
+  }
+
+  imprimirHtmlTermico(html, lar, `Prévia Comanda #${dados.pedido}`, txt);
+}
+
 export function imprimirCupomTermicoVenda(
   dados: {
     pedido: string;
