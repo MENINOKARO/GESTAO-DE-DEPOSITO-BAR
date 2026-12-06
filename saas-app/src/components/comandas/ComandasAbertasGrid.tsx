@@ -52,24 +52,33 @@ export function ComandasAbertasGrid({ cm }: { cm: ComandasState }) {
           </div>
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <input
-              list="listaMesasUnidade"
-              className="field-input"
-              style={{ width: 155 }}
-              placeholder="Mesa (opcional)..."
-              value={mesaNova}
-              onChange={(e) => setMesaNova(e.target.value)}
-            />
-            <datalist id="listaMesasUnidade">
-              {mesasUnidade.map((m) => {
-                const ocupada = mapaMesasOcupadas.get(m.toLowerCase());
-                return (
-                  <option key={m} value={m}>
-                    {ocupada ? `🟡 Ocupada (${ocupada.cliente})` : '🟢 Livre'}
-                  </option>
-                );
-              })}
-            </datalist>
+            {mesasUnidade.length > 0 ? (
+              <select
+                className="field-select"
+                style={{ width: 175 }}
+                value={mesaNova}
+                onChange={(e) => setMesaNova(e.target.value)}
+                title="Selecionar mesa livre (opcional)"
+              >
+                <option value="">🪑 Mesa (Balcão / Livre)</option>
+                {mesasUnidade.map((m) => {
+                  const ocupada = mapaMesasOcupadas.get(m.toLowerCase());
+                  return (
+                    <option key={m} value={m} disabled={Boolean(ocupada)}>
+                      {ocupada ? `🟡 ${m} (Ocupada: ${ocupada.cliente})` : `🟢 ${m} (Livre)`}
+                    </option>
+                  );
+                })}
+              </select>
+            ) : (
+              <input
+                className="field-input"
+                style={{ width: 155 }}
+                placeholder="Mesa (opcional)..."
+                value={mesaNova}
+                onChange={(e) => setMesaNova(e.target.value)}
+              />
+            )}
 
             <input
               list="listaClientesComanda"

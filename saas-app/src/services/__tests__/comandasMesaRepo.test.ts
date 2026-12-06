@@ -6,8 +6,11 @@ import {
   trocarMesaComanda
 } from '../repositories/comandasMesaRepo';
 
-const eqMock = vi.fn().mockReturnThis();
-const updateMock = vi.fn(() => ({ eq: eqMock }));
+let abertasMock: Array<{ id: string; pedido: string; cliente: string; mesa: string }> = [];
+
+const eqUpdate2 = vi.fn().mockResolvedValue({ error: null });
+const eqUpdate1 = vi.fn(() => ({ eq: eqUpdate2 }));
+const updateMock = vi.fn(() => ({ eq: eqUpdate1 }));
 const upsertMock = vi.fn().mockResolvedValue({ error: null });
 const insertMock = vi.fn().mockResolvedValue({ error: null });
 
@@ -15,8 +18,14 @@ vi.mock('../repositories/sharedRepoHelpers', () => ({
   getTenantSupabaseClient: vi.fn(() => ({
     from: (tabela: string) => {
       if (tabela === 'comandas') {
-        eqMock.mockReturnValueOnce({ eq: vi.fn().mockResolvedValue({ error: null }) });
-        return { update: updateMock };
+        return {
+          select: () => ({
+            eq: () => ({
+              eq: vi.fn().mockResolvedValue({ data: abertasMock })
+            })
+          }),
+          update: updateMock
+        };
       }
       if (tabela === 'config') {
         return { upsert: upsertMock };
@@ -77,6 +86,7 @@ const comandaMock: Comanda = {
 
 describe('comandasMesaRepo (Mesa separada do Cliente)', () => {
   beforeEach(() => {
+    abertasMock = [];
     const store = new Map<string, string>();
     vi.stubGlobal('localStorage', {
       getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
@@ -100,6 +110,17 @@ describe('comandasMesaRepo (Mesa separada do Cliente)', () => {
 
     const igual = await trocarMesaComanda(sessaoMock, comandaMock, 'Mesa 04');
     expect(igual.ok).toBe(false);
+  });
+
+  it('impede mover comanda para uma mesa já ocupada por outro cliente', async () => {
+    abertasMock = [
+      { id: 'CMD-2', pedido: '0015', cliente: 'Maria Souza', mesa: 'Mesa 10' }
+    ];
+    const res = await trocarMesaComanda(sessaoMock, comandaMock, 'mesa 10');
+    expect(res.ok).toBe(false);
+    expect(res.msg).toContain('já está ocupada');
+    expect(res.msg).toContain('Maria Souza');
+    expect(updateMock).not.toHaveBeenCalled();
   });
 
   it('altera apenas a mesa no Supabase preservando o nome do cliente e registra auditoria', async () => {

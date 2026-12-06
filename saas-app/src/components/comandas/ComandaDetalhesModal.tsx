@@ -16,6 +16,7 @@ import type { ComandasState } from '../../hooks/useComandas';
 export function ComandaDetalhesModal({ cm }: { cm: ComandasState }) {
   const [editandoMesa, setEditandoMesa] = useState(false);
   const [novaMesaInput, setNovaMesaInput] = useState('');
+  const [digitandoOutraMesa, setDigitandoOutraMesa] = useState(false);
 
   const {
     busy,
@@ -83,6 +84,7 @@ export function ComandaDetalhesModal({ cm }: { cm: ComandasState }) {
                         className="btn btn-xs"
                         onClick={() => {
                           setNovaMesaInput(comandaDetalhes.mesa || '');
+                          setDigitandoOutraMesa(mesasUnidade.length === 0);
                           setEditandoMesa(true);
                         }}
                         disabled={busy}
@@ -103,38 +105,63 @@ export function ComandaDetalhesModal({ cm }: { cm: ComandasState }) {
 
               {editandoMesa && (
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                  <input
-                    list="listaMesasTroca"
-                    className="field-input"
-                    style={{ flex: 1, minWidth: 180 }}
-                    placeholder="Selecione ou digite a nova mesa (deixe vazio para Balcão)"
-                    value={novaMesaInput}
-                    onChange={(e) => setNovaMesaInput(e.target.value)}
-                    disabled={busy}
-                    autoFocus
-                  />
-                  <datalist id="listaMesasTroca">
-                    {mesasUnidade.map((m) => {
-                      const ocupada = mapaMesasOcupadas.get(m.toLowerCase());
-                      const ehAtual = ocupada?.id === comandaDetalhes.id;
-                      return (
-                        <option key={m} value={m}>
-                          {ehAtual
-                            ? '📍 Mesa atual'
-                            : ocupada
-                              ? `🟡 Ocupada (${ocupada.cliente})`
-                              : '🟢 Livre'}
-                        </option>
-                      );
-                    })}
-                  </datalist>
+                  {mesasUnidade.length > 0 && !digitandoOutraMesa ? (
+                    <select
+                      className="field-select"
+                      style={{ flex: 1, minWidth: 210 }}
+                      value={novaMesaInput}
+                      disabled={busy}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val === '__OUTRA__') {
+                          setNovaMesaInput('');
+                          setDigitandoOutraMesa(true);
+                        } else {
+                          setNovaMesaInput(val);
+                        }
+                      }}
+                    >
+                      <option value={comandaDetalhes.mesa || ''}>
+                        📍 Mesa atual: {comandaDetalhes.mesa || 'Sem mesa (Balcão)'}
+                      </option>
+                      {mesasUnidade
+                        .filter((m) => {
+                          const atual = String(comandaDetalhes.mesa || '').trim().toLowerCase();
+                          if (m.toLowerCase() === atual) return false;
+                          const ocupada = mapaMesasOcupadas.get(m.toLowerCase());
+                          return !ocupada || ocupada.id === comandaDetalhes.id;
+                        })
+                        .map((m) => (
+                          <option key={m} value={m}>
+                            🟢 {m} — Livre
+                          </option>
+                        ))}
+                      {comandaDetalhes.mesa && (
+                        <option value="">🪑 Liberar mesa (Mover para Balcão)</option>
+                      )}
+                      <option value="__OUTRA__">✏️ Digitar outra mesa...</option>
+                    </select>
+                  ) : (
+                    <input
+                      className="field-input"
+                      style={{ flex: 1, minWidth: 180 }}
+                      placeholder="Digite a nova mesa livre (ou vazio para Balcão)"
+                      value={novaMesaInput}
+                      onChange={(e) => setNovaMesaInput(e.target.value)}
+                      disabled={busy}
+                      autoFocus
+                    />
+                  )}
                   <button
                     type="button"
                     className="btn btn-primary btn-xs"
-                    disabled={busy}
+                    disabled={busy || novaMesaInput.trim() === String(comandaDetalhes.mesa || '').trim()}
                     onClick={() => {
                       void handleTrocarMesaComanda(comandaDetalhes, novaMesaInput).then((ok) => {
-                        if (ok) setEditandoMesa(false);
+                        if (ok) {
+                          setEditandoMesa(false);
+                          setDigitandoOutraMesa(false);
+                        }
                       });
                     }}
                   >
@@ -144,7 +171,10 @@ export function ComandaDetalhesModal({ cm }: { cm: ComandasState }) {
                     type="button"
                     className="btn btn-xs"
                     disabled={busy}
-                    onClick={() => setEditandoMesa(false)}
+                    onClick={() => {
+                      setEditandoMesa(false);
+                      setDigitandoOutraMesa(false);
+                    }}
                   >
                     Cancelar
                   </button>

@@ -291,8 +291,21 @@ export async function abrirComanda(
   if (clientCmd) {
     const { data: existentes } = await clientCmd
       .from('comandas')
-      .select('id,pedido,cliente,status')
+      .select('id,pedido,cliente,mesa,status')
       .eq('empresa_id', empId);
+    if (mesaLimpa) {
+      const mesaOcupada = ((existentes || []) as Array<{ id: string; pedido?: string; cliente?: string; mesa?: string; status?: string }>).find(
+        (c) =>
+          String(c.status || '').trim().toUpperCase() === 'ABERTA' &&
+          String(c.mesa || '').trim().toLowerCase() === mesaLimpa.toLowerCase()
+      );
+      if (mesaOcupada) {
+        return {
+          ok: false,
+          msg: `A mesa "${mesaLimpa}" já está ocupada pela comanda #${mesaOcupada.pedido || mesaOcupada.id} (${mesaOcupada.cliente}).`
+        };
+      }
+    }
     if (!ehGenerico) {
       const abertaDup = ((existentes || []) as Array<{ id: string; pedido?: string; cliente?: string; status?: string }>).find(
         (c) =>
@@ -341,6 +354,20 @@ export async function abrirComanda(
   }
 
   const db = loadLocalDb();
+  if (mesaLimpa) {
+    const mesaOcupadaLocal = db.comandas.find(
+      (c) =>
+        c.empresa_id === empId &&
+        String(c.status || '').trim().toUpperCase() === 'ABERTA' &&
+        String(c.mesa || '').trim().toLowerCase() === mesaLimpa.toLowerCase()
+    );
+    if (mesaOcupadaLocal) {
+      return {
+        ok: false,
+        msg: `A mesa "${mesaLimpa}" já está ocupada pela comanda #${mesaOcupadaLocal.pedido || mesaOcupadaLocal.id} (${mesaOcupadaLocal.cliente}).`
+      };
+    }
+  }
   const pedidoLocal = calcularProximoNumeroSequencial(
     db.comandas.filter((c) => c.empresa_id === empId).map((c) => c.pedido)
   );

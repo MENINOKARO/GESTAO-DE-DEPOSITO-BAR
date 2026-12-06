@@ -85,6 +85,25 @@ export async function trocarMesaComanda(
 
   const client = getTenantSupabaseClient(sessao);
   if (client) {
+    if (novaMesa) {
+      const { data: abertas } = await client
+        .from('comandas')
+        .select('id,pedido,cliente,mesa')
+        .eq('empresa_id', empId)
+        .eq('status', 'ABERTA');
+      const ocupada = ((abertas || []) as Array<{ id: string; pedido?: string; cliente?: string; mesa?: string }>).find(
+        (c) =>
+          c.id !== comanda.id &&
+          String(c.mesa || '').trim().toLowerCase() === novaMesa.toLowerCase()
+      );
+      if (ocupada) {
+        return {
+          ok: false,
+          msg: `A mesa "${novaMesa}" já está ocupada pela comanda #${ocupada.pedido || ocupada.id} (${ocupada.cliente}).`
+        };
+      }
+    }
+
     const { error } = await client
       .from('comandas')
       .update({ mesa: novaMesa })
@@ -128,6 +147,21 @@ export async function trocarMesaComanda(
   }
 
   const db = loadLocalDb();
+  if (novaMesa) {
+    const ocupadaLocal = db.comandas.find(
+      (c) =>
+        c.empresa_id === empId &&
+        c.id !== comanda.id &&
+        String(c.status || '').trim().toUpperCase() === 'ABERTA' &&
+        String(c.mesa || '').trim().toLowerCase() === novaMesa.toLowerCase()
+    );
+    if (ocupadaLocal) {
+      return {
+        ok: false,
+        msg: `A mesa "${novaMesa}" já está ocupada pela comanda #${ocupadaLocal.pedido || ocupadaLocal.id} (${ocupadaLocal.cliente}).`
+      };
+    }
+  }
   const alvo = db.comandas.find((c) => c.id === comanda.id && c.empresa_id === empId);
   if (!alvo) {
     return { ok: false, msg: 'Comanda não encontrada.' };
