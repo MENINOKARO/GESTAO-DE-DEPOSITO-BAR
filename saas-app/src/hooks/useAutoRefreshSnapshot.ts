@@ -1,7 +1,11 @@
 import { useEffect } from 'react';
 import type { PainelSnapshot, SessaoAtiva } from '../types/domain';
 import { getSupabaseClient } from '../services/supabaseClient';
-import { obterConfigMasterSaasPublica, sincronizarPendenciasOffline } from '../services/dataRepository';
+import {
+  obterConfigMasterSaasPublica,
+  sessaoExpirouPorInatividade,
+  sincronizarPendenciasOffline
+} from '../services/dataRepository';
 import { contarOperacoesOffline, isNavegadorOnline } from '../services/offlineSyncService';
 import { localFolderService, salvarArquivoNaPastaLocal } from '../services/localFolderService';
 import { acordarEvolutionServer } from '../services/whatsappEvolutionService';
@@ -109,6 +113,7 @@ export function useAutoRefreshSnapshot({
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     const tabelaPendenteRef = { valor: '' };
     const agendarRefreshSilencioso = (tabela = '') => {
+      if (sessaoExpirouPorInatividade()) return;
       if (tabela) {
         tabelaPendenteRef.valor = tabelaPendenteRef.valor && tabelaPendenteRef.valor !== tabela ? 'ALL' : tabela;
       } else {
@@ -116,6 +121,7 @@ export function useAutoRefreshSnapshot({
       }
       if (debounceTimer) clearTimeout(debounceTimer);
       debounceTimer = setTimeout(() => {
+        if (sessaoExpirouPorInatividade()) return;
         const alvo = tabelaPendenteRef.valor;
         tabelaPendenteRef.valor = '';
         if (alvo === 'comandas' || alvo === 'comanda_itens') {
@@ -145,7 +151,7 @@ export function useAutoRefreshSnapshot({
       : null;
 
     const onFocusOrVisible = () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && !sessaoExpirouPorInatividade()) {
         agendarRefreshSilencioso();
       }
     };
@@ -171,7 +177,7 @@ export function useAutoRefreshSnapshot({
 
     // Fallback leve a cada 10s caso alguma tabela não tenha Realtime habilitado no Supabase
     const fastInterval = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && !sessaoExpirouPorInatividade()) {
         void tentarSincronizarOutbox();
         void carregarDados(sessao, true);
       }
@@ -194,6 +200,7 @@ export function useAutoRefreshSnapshot({
     if (!sessao || !snapshot?.configsExtras.autoRefresh) return;
     const min = Math.max(1, Number(snapshot.configsExtras.intervaloRefreshMin) || 5);
     const id = window.setInterval(() => {
+      if (sessaoExpirouPorInatividade()) return;
       void carregarDados(sessao, true);
     }, min * 60000);
     return () => window.clearInterval(id);

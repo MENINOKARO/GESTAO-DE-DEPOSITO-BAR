@@ -62,6 +62,7 @@ flowchart LR
 - A migration `saas-app/supabase/migrations/20261202_security_rls_hardening.sql` reforça de forma idempotente `ENABLE ROW LEVEL SECURITY` em todas as 17 tabelas do `schema_saas_v2.sql` (além de `public.config`), cria o índice `idx_sessoes_expires` em `public.sessoes(expires_at)` e adiciona as RPCs `revogar_sessao_usuario` e `validar_sessao_ativa`.
 - A migration `saas-app/supabase/migrations/20261206_master_bloquear_usuarios.sql` reforça `public.current_session()` com `JOIN public.usuarios` exigindo `COALESCE(u.ativo, FALSE) = TRUE` (invalidando imediatamente requisições RLS de usuários bloqueados) e cria a policy `"Admin gerencia sessoes"` em `public.sessoes` para que o perfil Master (`ADMIN`) liste e derrube sessões ativas de qualquer usuário.
 - A migration `saas-app/supabase/migrations/20261206_evolution_keepalive_cron.sql` adiciona keep-alive server-side (`pg_cron` + `pg_net`) a cada 10 minutos via `public.ping_evolution_keepalive()`.
+- A migration `saas-app/supabase/migrations/20261206_session_idle_timeout_30m.sql` define TTL de inatividade de 30 minutos em `public.sessoes`, adiciona a RPC `renovar_sessao_atividade` (sliding window acionada apenas por interação real) e agenda limpeza periódica `limpar_sessoes_expiradas` via `pg_cron` a cada 10 minutos.
 - A tabela `public.config` (pares `chave`/`valor`) utiliza a migration incremental `saas-app/supabase/migrations/20261201_config_rls_multi_tenant.sql`, que restringe acesso por sufixo `_<EMPRESA_ID>`, chaves públicas permitidas (`SAAS_MASTER_CONFIG`), `DELIVERY_ORIGEM_<id>` validado contra `public.delivery` da empresa ativa e acesso administrativo para `ADMIN`.
 - Na Edge Function `bot-pedidos`, o módulo `securityGuards.ts` aplica validação de segredo de webhook (`verificarSecretWebhook`), parsing seguro com limite de 512 KB (`MAX_WEBHOOK_BYTES`) e sanitização de textos e nomes.
 
@@ -74,7 +75,7 @@ flowchart LR
 | Componente | Responsabilidade |
 | :--- | :--- |
 | `App.tsx` | Orquestração global de sessão, menu principal em cards, barra KPI com ocultação de valores e carregamento sob demanda (`React.lazy` + `Suspense`) das abas pesadas (`AdminMasterTab`, `FinanceiroTab`, `EstoqueTab`, `CentralOperacionalTab`, `RelatoriosTab`, `ConfigTab`). |
-| `hooks/useAutoRefreshSnapshot.ts` / `useAutoPrintQueue.ts` | Hooks customizados extraídos do `App.tsx` para Realtime/polling/backup automático/keep-alive Evolution e fila global de auto-impressão Delivery. |
+| `hooks/useAutoRefreshSnapshot.ts` / `useAutoPrintQueue.ts` / `useSessionIdleTimeout.ts` | Hooks customizados extraídos do `App.tsx` para Realtime/polling/backup automático/keep-alive Evolution, fila global de auto-impressão Delivery e encerramento automático de sessão após 30 minutos de inatividade humana. |
 | `LoginScreen.tsx` | Autenticação multi-tenant, seleção de unidade e fluxo inicial de acesso. |
 | `Header.tsx` | Cabeçalho operacional com seletor de unidade, status de sincronização, atalhos financeiros/config e link seguro para planilha. |
 | `PdvTab.tsx` | Frente de caixa (PDV Balcão), carrinho, seleção de cliente/pagamento e emissão de venda direta. |

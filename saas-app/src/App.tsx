@@ -41,6 +41,7 @@ import {
   recuperarSessaoLocal,
   registrarAcessoSuporteAdmin,
   registrarLogoutOperadorSemConferencia,
+  revogarSessaoAtual,
   salvarSessaoLocal,
   verificarSetupInicial
 } from './services/dataRepository';
@@ -72,6 +73,7 @@ import { PagamentoAssinaturaCard } from './components/PagamentoAssinaturaCard';
 import { BoasVindasOnboarding } from './components/BoasVindasOnboarding';
 import { useAutoRefreshSnapshot } from './hooks/useAutoRefreshSnapshot';
 import { useAutoPrintQueue } from './hooks/useAutoPrintQueue';
+import { useSessionIdleTimeout } from './hooks/useSessionIdleTimeout';
 
 const EstoqueTab = lazy(() => import('./components/EstoqueTab').then((m) => ({ default: m.EstoqueTab })));
 const FinanceiroTab = lazy(() => import('./components/FinanceiroTab').then((m) => ({ default: m.FinanceiroTab })));
@@ -265,6 +267,21 @@ export function App() {
     }
   }, [sessao, carregarDados]);
 
+  const handleSessaoExpiradaPorInatividade = useCallback(
+    (mensagem: string) => {
+      setSessao(null);
+      setSnapshot(null);
+      setModalSairAberto(false);
+      notify(mensagem, 'warning');
+    },
+    [notify]
+  );
+
+  useSessionIdleTimeout({
+    sessao,
+    onSessaoExpirada: handleSessaoExpiradaPorInatividade
+  });
+
   useAutoRefreshSnapshot({
     sessao,
     snapshot,
@@ -320,6 +337,7 @@ export function App() {
       if (sessao.usuario.perfil === 'VENDEDOR') {
         await registrarLogoutOperadorSemConferencia(sessao, snapshot);
       }
+      await revogarSessaoAtual(sessao);
     } finally {
       limparSessaoLocal();
       setSessao(null);

@@ -28,11 +28,25 @@ import {
   buildUnidadesResumo,
   lerChaveConfigSaas,
   gravarChaveConfigSaas,
+  SESSION_LOCAL_KEY,
+  SESSION_IDLE_TIMEOUT_MS,
+  LAST_ACTIVITY_STORAGE_KEY,
+  registrarAtividadeUsuarioLocal,
+  sessaoExpirouPorInatividade,
   salvarSessaoLocal,
   recuperarSessaoLocal,
   limparSessaoLocal
 } from './sharedRepoHelpers';
-export { salvarSessaoLocal, recuperarSessaoLocal, limparSessaoLocal };
+export {
+  SESSION_LOCAL_KEY,
+  SESSION_IDLE_TIMEOUT_MS,
+  LAST_ACTIVITY_STORAGE_KEY,
+  registrarAtividadeUsuarioLocal,
+  sessaoExpirouPorInatividade,
+  salvarSessaoLocal,
+  recuperarSessaoLocal,
+  limparSessaoLocal
+};
 import {
   registrarIndicacaoEmpresa
 } from './indicacoesSaasRepo';
@@ -629,6 +643,65 @@ export async function registrarLogoutOperadorSemConferencia(
       empAlvo,
       `⚠️ <b>Alerta de Turno — ${empAlvo.nome}</b>\n${detalhe}`
     );
+  }
+}
+
+export async function revogarSessaoAtual(sessao: SessaoAtiva | null): Promise<void> {
+  if (!sessao || sessao.modoBanco !== 'SUPABASE' || !sessao.token || !isSupabaseConfigured()) return;
+  const client = getTenantSupabaseClient(sessao);
+  if (!client) return;
+  try {
+    const { error } = await client.rpc('revogar_sessao_usuario', { p_token: sessao.token });
+    if (error) {
+      registrarErroOperacional(
+        'authRepo.revogarSessaoAtual',
+        error,
+        { empresaId: sessao.unidadeAtivaId },
+        'aviso'
+      );
+    }
+  } catch (err) {
+    registrarErroOperacional(
+      'authRepo.revogarSessaoAtual',
+      err,
+      { empresaId: sessao.unidadeAtivaId },
+      'aviso'
+    );
+  }
+}
+
+export async function renovarAtividadeSessaoServidor(
+  sessao: SessaoAtiva | null
+): Promise<{ ok: boolean; expirada?: boolean }> {
+  if (!sessao || sessao.modoBanco !== 'SUPABASE' || !sessao.token || !isSupabaseConfigured()) {
+    return { ok: true, expirada: false };
+  }
+  const client = getTenantSupabaseClient(sessao);
+  if (!client) return { ok: true, expirada: false };
+  try {
+    const { data, error } = await client.rpc('renovar_sessao_atividade', { p_token: sessao.token });
+    if (error) {
+      registrarErroOperacional(
+        'authRepo.renovarAtividadeSessaoServidor',
+        error,
+        { empresaId: sessao.unidadeAtivaId },
+        'aviso'
+      );
+      return { ok: false };
+    }
+    const payload = (data || {}) as { ok?: boolean; expirada?: boolean };
+    return {
+      ok: Boolean(payload.ok),
+      expirada: Boolean(payload.expirada)
+    };
+  } catch (err) {
+    registrarErroOperacional(
+      'authRepo.renovarAtividadeSessaoServidor',
+      err,
+      { empresaId: sessao.unidadeAtivaId },
+      'aviso'
+    );
+    return { ok: false };
   }
 }
 

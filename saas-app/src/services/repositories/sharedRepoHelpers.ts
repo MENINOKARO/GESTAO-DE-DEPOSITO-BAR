@@ -26,6 +26,10 @@ import {
 
 export const SESSION_LOCAL_KEY = 'gn360_session_v2';
 
+export const SESSION_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+
+export const LAST_ACTIVITY_STORAGE_KEY = 'gn360_last_activity_at';
+
 export const CONFIG_EXTRAS_PREFIX = 'gn360_cfg_extras_';
 
 export const webappUrlCachePorEmpresa = new Map<string, string>();
@@ -782,24 +786,69 @@ export async function enviarMensagemCanalPedido(
 }
 
 
+function hasBrowserStorage(): boolean {
+  return typeof window !== 'undefined' && typeof localStorage !== 'undefined';
+}
+
+export function registrarAtividadeUsuarioLocal(now = Date.now()): void {
+  if (!hasBrowserStorage()) return;
+  try {
+    localStorage.setItem(LAST_ACTIVITY_STORAGE_KEY, String(now));
+  } catch (err) {
+    registrarErroOperacional('sharedRepoHelpers.registrarAtividadeUsuarioLocal', err, undefined, 'aviso');
+  }
+}
+
+export function sessaoExpirouPorInatividade(now = Date.now()): boolean {
+  if (!hasBrowserStorage()) return false;
+  try {
+    const raw = localStorage.getItem(LAST_ACTIVITY_STORAGE_KEY);
+    if (!raw) return false;
+    const last = Number(raw);
+    if (!Number.isFinite(last) || last <= 0) return false;
+    return now - last >= SESSION_IDLE_TIMEOUT_MS;
+  } catch (err) {
+    registrarErroOperacional('sharedRepoHelpers.sessaoExpirouPorInatividade', err, undefined, 'aviso');
+    return false;
+  }
+}
+
 export function salvarSessaoLocal(sessao: SessaoAtiva, lembrar: boolean): void {
-  if (lembrar) {
-    localStorage.setItem(SESSION_LOCAL_KEY, JSON.stringify(sessao));
-    sessionStorage.removeItem(SESSION_LOCAL_KEY);
-  } else {
-    sessionStorage.setItem(SESSION_LOCAL_KEY, JSON.stringify(sessao));
-    localStorage.removeItem(SESSION_LOCAL_KEY);
+  if (!hasBrowserStorage()) return;
+  try {
+    if (lembrar) {
+      localStorage.setItem(SESSION_LOCAL_KEY, JSON.stringify(sessao));
+      if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(SESSION_LOCAL_KEY);
+    } else {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem(SESSION_LOCAL_KEY, JSON.stringify(sessao));
+      }
+      localStorage.removeItem(SESSION_LOCAL_KEY);
+    }
+    registrarAtividadeUsuarioLocal();
+  } catch (err) {
+    registrarErroOperacional('sharedRepoHelpers.salvarSessaoLocal', err, undefined, 'aviso');
   }
 }
 
 export function recuperarSessaoLocal(): SessaoAtiva | null {
+  if (!hasBrowserStorage()) return null;
   try {
-    const raw = localStorage.getItem(SESSION_LOCAL_KEY) || sessionStorage.getItem(SESSION_LOCAL_KEY);
+    const raw =
+      localStorage.getItem(SESSION_LOCAL_KEY) ||
+      (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(SESSION_LOCAL_KEY) : null);
     if (!raw) return null;
+    if (sessaoExpirouPorInatividade()) {
+      limparSessaoLocal();
+      return null;
+    }
     const sessao = JSON.parse(raw) as SessaoAtiva;
     if (isSupabaseConfigured() && sessao.modoBanco !== 'SUPABASE') {
       limparSessaoLocal();
       return null;
+    }
+    if (!localStorage.getItem(LAST_ACTIVITY_STORAGE_KEY)) {
+      registrarAtividadeUsuarioLocal();
     }
     if (sessao.modoBanco === 'SUPABASE') {
       setSupabaseTenantHeaders(sessao.token, sessao.unidadeAtivaId);
@@ -812,7 +861,14 @@ export function recuperarSessaoLocal(): SessaoAtiva | null {
 }
 
 export function limparSessaoLocal(): void {
-  localStorage.removeItem(SESSION_LOCAL_KEY);
-  sessionStorage.removeItem(SESSION_LOCAL_KEY);
+  if (hasBrowserStorage()) {
+    try {
+      localStorage.removeItem(SESSION_LOCAL_KEY);
+      localStorage.removeItem(LAST_ACTIVITY_STORAGE_KEY);
+      if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(SESSION_LOCAL_KEY);
+    } catch (err) {
+      registrarErroOperacional('sharedRepoHelpers.limparSessaoLocal', err, undefined, 'aviso');
+    }
+  }
   setSupabaseTenantHeaders('', '');
 }
