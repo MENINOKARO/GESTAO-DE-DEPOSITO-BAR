@@ -86,16 +86,61 @@ export async function dispararSyncPlanilhaImediata(
   return enviarPostBridge(webappUrl, empresaId, action, sessionToken);
 }
 
+export interface CriarPlanilhaBridgeResult {
+  ok: boolean;
+  msg?: string;
+  driveFolderId?: string;
+  driveUrl?: string;
+  planilhaId?: string;
+  spreadsheetUrl?: string;
+}
+
 /**
- * Solicita ao Apps Script (sem OAuth do usuário final) a criação de pasta e Planilha Espelho.
+ * Solicita ao Apps Script (sem OAuth do usuário final) a criação de pasta,
+ * subpastas (Backup, Notas_Fiscais, Relatorios) e Planilha Espelho já populada.
  */
 export async function criarPlanilhaEmpresaViaBridge(
   webappUrl: string,
   empresaId: string,
   nomeEmpresa: string,
   sessionToken?: string
-): Promise<boolean> {
-  return enviarPostBridge(webappUrl, empresaId, 'CRIAR_PLANILHA_EMPRESA', sessionToken, {
-    nome_empresa: nomeEmpresa
+): Promise<CriarPlanilhaBridgeResult> {
+  const candidatos = Array.from(
+    new Set([String(webappUrl || '').trim(), DEFAULT_GAS_WEBAPP_URL].filter((u) => u.startsWith('http')))
+  );
+  const supaCfg = getSupabaseConfig();
+  const payload = JSON.stringify({
+    action: 'CRIAR_PLANILHA_EMPRESA',
+    empresa_id: empresaId,
+    nome_empresa: nomeEmpresa,
+    supabase_url: supaCfg.url || undefined,
+    supabase_key: supaCfg.anonKey || undefined,
+    session_token: sessionToken || undefined,
+    origem: 'WEB_SAAS_360',
+    ts: new Date().toISOString()
   });
+
+  let ultimoErro = '';
+  for (const url of candidatos) {
+    try {
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: payload
+      });
+      if (resp.ok) {
+        const json = (await resp.json()) as CriarPlanilhaBridgeResult;
+        if (json?.ok && (json.spreadsheetUrl || json.driveUrl)) {
+          return json;
+        }
+        ultimoErro = json?.msg || 'Apps Script não retornou os links da planilha.';
+        continue;
+      }
+      ultimoErro = `HTTP ${resp.status}`;
+    } catch (err) {
+      ultimoErro = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  return { ok: false, msg: ultimoErro || 'Falha ao comunicar com o Google Apps Script.' };
 }

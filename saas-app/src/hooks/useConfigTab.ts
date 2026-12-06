@@ -287,15 +287,36 @@ export function useConfigTab({
       DEFAULT_GAS_WEBAPP_URL;
     setBusy(true);
     try {
-      const ok = await criarPlanilhaEmpresaViaBridge(urlBridge, emp.id, emp.nome, sessao.token);
-      if (!ok) {
-        onNotify('Não foi possível acionar o serviço Apps Script para criar a planilha.', 'error');
+      const res = await criarPlanilhaEmpresaViaBridge(urlBridge, emp.id, emp.nome, sessao.token);
+      if (!res.ok) {
+        onNotify(res.msg || 'Não foi possível acionar o serviço Apps Script para criar a planilha.', 'error');
         return;
       }
-      await new Promise((r) => setTimeout(r, 2500));
+      if (res.driveUrl) setDriveUrl(res.driveUrl);
+      if (res.spreadsheetUrl) setSpreadsheetUrl(res.spreadsheetUrl);
       empresaDirtyRef.current = false;
+
+      if (res.driveUrl || res.spreadsheetUrl) {
+        setWebappUrl(DEFAULT_GAS_WEBAPP_URL);
+        await salvarConfiguracoesEmpresa(
+          sessao,
+          {
+            drive_folder_id: res.driveFolderId || emp.drive_folder_id,
+            planilha_espelho_id: res.planilhaId || emp.planilha_espelho_id
+          },
+          {
+            permitirEstoqueNegativo,
+            autoRefresh,
+            intervaloRefreshMin: Number(intervaloRefreshMin) || 5,
+            driveUrl: res.driveUrl || driveUrl,
+            spreadsheetUrl: res.spreadsheetUrl || spreadsheetUrl,
+            webappUrl: DEFAULT_GAS_WEBAPP_URL
+          }
+        );
+      }
+
       await onAtualizarDados();
-      onNotify('Solicitação de criação da Planilha Espelho enviada! Confira o link abaixo.', 'success');
+      onNotify('Pasta (Backup, Notas_Fiscais, Relatorios) e Planilha Espelho criadas com sucesso!', 'success');
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao criar planilha espelho.', 'error');
     } finally {

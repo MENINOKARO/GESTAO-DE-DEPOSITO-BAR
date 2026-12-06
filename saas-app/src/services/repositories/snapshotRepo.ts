@@ -455,6 +455,9 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
     };
 
     const extrasLocal = carregarConfigsExtrasLocal(empId);
+    const driveDeEmpresaId = empresaBase.drive_folder_id
+      ? `https://drive.google.com/drive/folders/${empresaBase.drive_folder_id}`
+      : '';
     const spreadsheetDeEmpresaId = empresaBase.planilha_espelho_id
       ? `https://docs.google.com/spreadsheets/d/${empresaBase.planilha_espelho_id}/edit`
       : '';
@@ -469,11 +472,11 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
           : extrasLocal.permitirEstoqueNegativo,
       driveUrl: driveLimpoExplicitamente
         ? ''
-        : extrasLocal.driveUrl || (ehMatriz && cfgMap.DRIVE_URL) || '',
+        : driveDeEmpresaId || extrasLocal.driveUrl || (ehMatriz && cfgMap.DRIVE_URL) || '',
       spreadsheetUrl: spreadsheetLimpoExplicitamente
         ? ''
-        : extrasLocal.spreadsheetUrl ||
-          spreadsheetDeEmpresaId ||
+        : spreadsheetDeEmpresaId ||
+          extrasLocal.spreadsheetUrl ||
           (ehMatriz && cfgMap.SPREADSHEET_URL) ||
           '',
       webappUrl:
