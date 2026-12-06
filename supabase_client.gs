@@ -3602,7 +3602,7 @@ function processarAcaoSyncWebApp(payload) {
       } catch (eSt) {}
     }
 
-    if (empReq && empReq !== empAtual) {
+    if (empReq && empAtual && empReq !== empAtual && acao !== 'CRIAR_PLANILHA_EMPRESA' && acao !== 'PING') {
       return ContentService.createTextOutput(
         JSON.stringify({
           ok: false,
@@ -3613,10 +3613,11 @@ function processarAcaoSyncWebApp(payload) {
 
     let resultado;
     if (acao === 'PING') {
+      const ssAtiva = SpreadsheetApp.getActive();
       resultado = {
         ok: true,
         empresa_id: empAtual,
-        planilha_id: SpreadsheetApp.getActive().getId(),
+        planilha_id: ssAtiva ? ssAtiva.getId() : '',
         msg: 'Bridge Apps Script ↔ Supabase online!'
       };
     } else if (acao === 'SYNC_SUPABASE_TO_SHEET') {
@@ -3740,4 +3741,36 @@ function criarPlanilhaEmpresaWebApp(payload) {
     planilhaId: ss.getId(),
     spreadsheetUrl: ss.getUrl()
   };
+}
+
+function doPost(e) {
+  try {
+    const raw = e && e.postData && e.postData.contents ? String(e.postData.contents) : '{}';
+    const payload = JSON.parse(raw);
+    return processarAcaoSyncWebApp(payload);
+  } catch (err) {
+    return ContentService.createTextOutput(
+      JSON.stringify({
+        ok: false,
+        msg: 'Erro no doPost: ' + (err && err.message ? err.message : String(err))
+      })
+    ).setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+function doGet(e) {
+  const acao = e && e.parameter && e.parameter.action ? String(e.parameter.action).toUpperCase().trim() : 'PING';
+  if (acao === 'PING') {
+    const ssAtiva = SpreadsheetApp.getActive();
+    return ContentService.createTextOutput(
+      JSON.stringify({
+        ok: true,
+        servico: 'Gestao-Negocios-360-Sync',
+        empresa_id: obterEmpresaId(),
+        planilha_id: ssAtiva ? ssAtiva.getId() : '',
+        msg: 'Bridge Apps Script ↔ Supabase online!'
+      })
+    ).setMimeType(ContentService.MimeType.JSON);
+  }
+  return processarAcaoSyncWebApp(e && e.parameter ? e.parameter : { action: 'PING' });
 }
