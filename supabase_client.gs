@@ -1706,7 +1706,7 @@ function migrarTudoPlanilhaParaSupabase(silencioso) {
 // ⬇️ SINCRONIZAÇÃO REVERSA (SUPABASE ➔ PLANILHA GOOGLE SHEETS)
 // ====================================================================
 
-function sincronizarSupabaseParaPlanilha(silencioso) {
+function sincronizarSupabaseParaPlanilha(silencioso, ssOverride) {
   const lock = LockService.getScriptLock();
   const acquired = lock.tryLock(25000);
   if (!acquired) {
@@ -1717,7 +1717,7 @@ function sincronizarSupabaseParaPlanilha(silencioso) {
   }
 
   try {
-    const ss = SpreadsheetApp.getActive();
+    const ss = ssOverride || SpreadsheetApp.getActive();
     const empId = obterEmpresaId();
     const atualizados = {
       config: 0,
@@ -3662,6 +3662,18 @@ function processarAcaoSyncWebApp(payload) {
   }
 }
 
+function obterOuCriarPastaRaizDrive_(nomePasta) {
+  const it = DriveApp.getFoldersByName(nomePasta);
+  const pasta = it.hasNext() ? it.next() : DriveApp.createFolder(nomePasta);
+  pasta.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  return pasta;
+}
+
+function garantirSubpastaDrive_(pastaPai, nomeSub) {
+  const it = pastaPai.getFoldersByName(nomeSub);
+  return it.hasNext() ? it.next() : pastaPai.createFolder(nomeSub);
+}
+
 function criarPlanilhaEmpresaWebApp(payload) {
   const empId = String(payload.empresa_id || '').trim();
   const nomeEmp = String(payload.nome_empresa || empId || 'Empresa').trim();
@@ -3671,21 +3683,35 @@ function criarPlanilhaEmpresaWebApp(payload) {
 
   if (!empId) return { ok: false, msg: 'empresa_id não informado.' };
 
-  const pasta = DriveApp.createFolder('Gestão 360° - ' + nomeEmp);
-  pasta.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
-  const ss = SpreadsheetApp.create('Gestão 360° - ' + nomeEmp);
-  const arq = DriveApp.getFileById(ss.getId());
-  arq.moveTo(pasta);
-  arq.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.EDIT);
+  const nomePasta = 'Gestão 360° - ' + nomeEmp;
+  const pasta = obterOuCriarPastaRaizDrive_(nomePasta);
 
+  // Garante as subpastas oficiais do sistema dentro da pasta da empresa
+  garantirSubpastaDrive_(pasta, 'Backup');
+  garantirSubpastaDrive_(pasta, 'Notas_Fiscais');
+  garantirSubpastaDrive_(pasta, 'Relatorios');
+
+  // Reaproveita planilha já existente na pasta ou cria nova planilha espelho
+  let ss = null;
+  const arqs = pasta.getFilesByType(MimeType.GOOGLE_SHEETS);
+  if (arqs.hasNext()) {
+    ss = SpreadsheetApp.openById(arqs.next().getId());
+  } else {
+    ss = SpreadsheetApp.create(nomePasta);
+    const arq = DriveApp.getFileById(ss.getId());
+    arq.moveTo(pasta);
+    arq.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.EDIT);
+  }
+
+  // Vincula drive_folder_id e planilha_espelho_id no Supabase com os headers corretos de RLS
   if (supaUrl && supaKey) {
     const headers = {
       apikey: supaKey,
       Authorization: 'Bearer ' + supaKey,
       'Content-Type': 'application/json'
     };
-    if (sessToken) headers['x-gn360-session-token'] = sessToken;
-    headers['x-gn360-empresa-id'] = empId;
+    if (sessToken) headers['x-session-token'] = sessToken;
+    headers['x-empresa-id'] = empId;
 
     UrlFetchApp.fetch(supaUrl + '/rest/v1/empresas?id=eq.' + encodeURIComponent(empId), {
       method: 'patch',
@@ -3697,6 +3723,14 @@ function criarPlanilhaEmpresaWebApp(payload) {
         updated_at: new Date().toISOString()
       })
     });
+  }
+
+  // Popula as abas da planilha recém-criada com os dados atuais do Supabase
+  try {
+    PropertiesService.getScriptProperties().setProperty('EMPRESA_ID_ATUAL', empId);
+    sincronizarSupabaseParaPlanilha(true, ss);
+  } catch (eSync) {
+    Logger.log('Aviso ao popular planilha espelho: ' + eSync);
   }
 
   return {
