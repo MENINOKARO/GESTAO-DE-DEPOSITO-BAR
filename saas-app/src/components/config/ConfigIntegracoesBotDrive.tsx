@@ -40,6 +40,7 @@ export function ConfigIntegracoesBotDrive({ cfg }: { cfg: ConfigTabState }) {
     setEvoApiKey,
     evoQrBase64,
     evoConectado,
+    evoStatusMsg,
     busy,
     handleConectarWhatsAppEvolution,
     handleResetarSessaoWhatsAppEvolution,
@@ -201,6 +202,22 @@ export function ConfigIntegracoesBotDrive({ cfg }: { cfg: ConfigTabState }) {
               onChange={(e) => setEvoApiKey(e.target.value)}
             />
           </div>
+          {evoStatusMsg && (
+            <div
+              style={{
+                fontSize: 12,
+                padding: '6px 10px',
+                borderRadius: 8,
+                background: evoConectado ? 'rgba(16, 185, 129, 0.12)' : 'rgba(56, 189, 248, 0.1)',
+                border: evoConectado
+                  ? '1px solid rgba(16, 185, 129, 0.3)'
+                  : '1px solid rgba(56, 189, 248, 0.25)',
+                color: evoConectado ? '#6ee7b7' : '#bae6fd'
+              }}
+            >
+              {evoStatusMsg}
+            </div>
+          )}
           {evoQrBase64 && (
             <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', paddingTop: 4 }}>
               <img
@@ -208,8 +225,13 @@ export function ConfigIntegracoesBotDrive({ cfg }: { cfg: ConfigTabState }) {
                 alt="QR Code WhatsApp"
                 style={{ width: 140, height: 140, borderRadius: 8, background: '#fff', padding: 4 }}
               />
-              <div style={{ fontSize: 12, color: '#cbd5e1', maxWidth: 260 }}>
-                Abra o <strong>WhatsApp</strong> no celular → <strong>Dispositivos Conectados</strong> → aponte para o QR Code para ativar o robô de pedidos!
+              <div style={{ fontSize: 12, color: '#cbd5e1', maxWidth: 280, display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div>
+                  Abra o <strong>WhatsApp</strong> no celular → <strong>Dispositivos Conectados</strong> → aponte para o QR Code para ativar o robô de pedidos!
+                </div>
+                <div style={{ fontSize: 11, color: '#94a3b8' }}>
+                  O QR Code renova automaticamente a cada ~45s enquanto aguarda pareamento.
+                </div>
               </div>
             </div>
           )}

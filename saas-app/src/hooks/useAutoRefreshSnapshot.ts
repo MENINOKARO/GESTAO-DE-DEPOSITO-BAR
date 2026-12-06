@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import type { PainelSnapshot, SessaoAtiva } from '../types/domain';
 import { getSupabaseClient } from '../services/supabaseClient';
-import { sincronizarPendenciasOffline } from '../services/dataRepository';
+import { obterConfigMasterSaasPublica, sincronizarPendenciasOffline } from '../services/dataRepository';
 import { contarOperacoesOffline, isNavegadorOnline } from '../services/offlineSyncService';
 import { localFolderService, salvarArquivoNaPastaLocal } from '../services/localFolderService';
 import { acordarEvolutionServer } from '../services/whatsappEvolutionService';
@@ -58,17 +58,49 @@ export function useAutoRefreshSnapshot({
   // Keep-alive Evolution API: evita hibernação do servidor enquanto o painel está aberto
   useEffect(() => {
     if (!sessao) return;
+    let cancelado = false;
     const empId = sessao.unidadeAtivaId;
-    const ping = () => {
-      const evoUrl = (localStorage.getItem(`gn360_evo_url_${empId}`) || '').trim();
-      const evoKey = (localStorage.getItem(`gn360_evo_key_${empId}`) || '').trim();
-      if (evoUrl) {
-        void acordarEvolutionServer(evoUrl, evoKey);
+    let masterCache: { url: string; key: string } | null = null;
+
+    const ping = async () => {
+      try {
+        let evoUrl = (localStorage.getItem(`gn360_evo_url_${empId}`) || '').trim();
+        let evoKey = (localStorage.getItem(`gn360_evo_key_${empId}`) || '').trim();
+        if (!evoUrl) {
+          if (!masterCache) {
+            const master = await obterConfigMasterSaasPublica(sessao);
+            masterCache = {
+              url: String(master.evolution_api_url || '').trim(),
+              key: String(master.evolution_api_key || '').trim()
+            };
+          }
+          if (cancelado) return;
+          evoUrl = masterCache.url;
+          if (!evoKey) evoKey = masterCache.key;
+          if (evoUrl) {
+            try {
+              localStorage.setItem(`gn360_evo_url_${empId}`, evoUrl);
+              if (evoKey) localStorage.setItem(`gn360_evo_key_${empId}`, evoKey);
+            } catch (err) {
+              registrarErroOperacional('useAutoRefreshSnapshot.keepAliveStorage', err, { empresaId: empId }, 'aviso');
+            }
+          }
+        }
+        if (evoUrl && !cancelado) {
+          await acordarEvolutionServer(evoUrl, evoKey);
+        }
+      } catch (err) {
+        registrarErroOperacional('useAutoRefreshSnapshot.keepAliveEvolution', err, { empresaId: empId }, 'aviso');
       }
     };
-    ping();
-    const timer = window.setInterval(ping, 10 * 60 * 1000);
-    return () => window.clearInterval(timer);
+    void ping();
+    const timer = window.setInterval(() => {
+      void ping();
+    }, 10 * 60 * 1000);
+    return () => {
+      cancelado = true;
+      window.clearInterval(timer);
+    };
   }, [sessao]);
 
   // Sincronização em tempo real entre painéis abertos (Supabase Realtime + Foco + Fallback rápido 10s)

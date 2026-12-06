@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import QRCode from 'qrcode';
 import type { ConfigMasterSaas, PainelSnapshot, SessaoAtiva, StatusSync } from '../types/domain';
 import {
-  criarNovaUnidade, obterConfigMasterSaasPublica, obterUltimoChatTelegramEmpresa,
+  criarNovaUnidade, obterConfigEvolutionEmpresa, obterConfigMasterSaasPublica,
+  obterUltimoChatTelegramEmpresa, salvarConfigEvolutionEmpresa,
   salvarConfiguracoesEmpresa, vincularChatIdDonoAutomatico
 } from '../services/dataRepository';
 import { detectarChatIdTelegram, obterInfoBotTelegram, testarTelegramEmpresa } from '../services/telegramService';
@@ -142,39 +143,78 @@ export function useConfigTab({
   const [evoApiKey, setEvoApiKey] = useState(() => localStorage.getItem(`gn360_evo_key_${emp.id}`) || '');
   const [evoQrBase64, setEvoQrBase64] = useState('');
   const [evoConectado, setEvoConectado] = useState(false);
+  const [evoStatusMsg, setEvoStatusMsg] = useState('');
+  const onNotifyRef = useRef(onNotify);
+  onNotifyRef.current = onNotify;
 
   useEffect(() => {
-    void obterConfigMasterSaasPublica(sessao).then((cfg) => {
+    let cancelado = false;
+    const urlLocal = (localStorage.getItem(`gn360_evo_url_${emp.id}`) || '').trim();
+    const instLocal = (localStorage.getItem(`gn360_evo_inst_${emp.id}`) || '').trim();
+    const keyLocal = (localStorage.getItem(`gn360_evo_key_${emp.id}`) || '').trim();
+
+    void Promise.all([
+      obterConfigMasterSaasPublica(sessao),
+      obterConfigEvolutionEmpresa(sessao)
+    ]).then(([cfg, evoSalva]) => {
+      if (cancelado) return;
       setConfigMasterPublica(cfg);
-      const urlFinal = evoUrl || cfg.evolution_api_url || '';
-      const keyFinal = evoApiKey || cfg.evolution_api_key || '';
-      if (!evoUrl && cfg.evolution_api_url) setEvoUrl(cfg.evolution_api_url);
-      if (!evoApiKey && cfg.evolution_api_key) setEvoApiKey(cfg.evolution_api_key);
-      if (urlFinal.trim()) {
+      const urlFinal = urlLocal || evoSalva?.url || (cfg.evolution_api_url || '').trim();
+      const keyFinal = keyLocal || evoSalva?.apiKey || (cfg.evolution_api_key || '').trim();
+      const instFinal =
+        instLocal ||
+        evoSalva?.instance ||
+        (cfg.evolution_instancia_padrao || '').trim() ||
+        `mk-${emp.id.slice(-6).toLowerCase()}`;
+
+      setEvoUrl(urlFinal);
+      setEvoApiKey(keyFinal);
+      setEvoInstance(instFinal);
+
+      try {
+        if (!urlLocal && urlFinal) localStorage.setItem(`gn360_evo_url_${emp.id}`, urlFinal);
+        if (!keyLocal && keyFinal) localStorage.setItem(`gn360_evo_key_${emp.id}`, keyFinal);
+        if (!instLocal && instFinal) localStorage.setItem(`gn360_evo_inst_${emp.id}`, instFinal);
+      } catch (err) {
+        console.warn('[useConfigTab] Falha ao salvar credenciais Evolution no localStorage:', err);
+      }
+
+      if (urlFinal) {
         void acordarEvolutionServer(urlFinal, keyFinal).then((acordou) => {
-          if (acordou && keyFinal.trim() && evoInstance.trim()) {
+          if (cancelado) return;
+          if (acordou && keyFinal && instFinal) {
             void obterEstadoConexaoEvolution({
               url: urlFinal,
-              instance: evoInstance.trim(),
+              instance: instFinal,
               apiKey: keyFinal
             }).then((st) => {
-              if (st === 'open') setEvoConectado(true);
+              if (cancelado) return;
+              setEvoConectado(st === 'open');
+              if (st === 'open') setEvoStatusMsg('WhatsApp conectado.');
             });
           }
         });
       }
     });
-  }, [sessao]);
+    return () => {
+      cancelado = true;
+    };
+  }, [sessao, emp.id]);
+
+  const evoQrAtivo = Boolean(evoQrBase64);
 
   useEffect(() => {
-    if (!evoQrBase64 || !evoUrl.trim() || !evoInstance.trim() || !evoApiKey.trim()) return;
+    if (!evoQrAtivo || !evoUrl.trim() || !evoInstance.trim() || !evoApiKey.trim()) return;
     let cancelado = false;
-    let tentativas = 0;
+    let ticks = 0;
+    let renovacoes = 0;
+    let renovando = false;
     const timer = setInterval(() => {
       if (cancelado) return;
-      tentativas++;
-      if (tentativas > 30) {
+      ticks++;
+      if (ticks > 60) {
         clearInterval(timer);
+        setEvoStatusMsg('QR Code expirado. Clique em "Gerar QR Code WhatsApp" para gerar um novo.');
         return;
       }
       void obterEstadoConexaoEvolution({
@@ -187,7 +227,38 @@ export function useConfigTab({
           clearInterval(timer);
           setEvoConectado(true);
           setEvoQrBase64('');
-          onNotify(`WhatsApp (${evoInstance.trim()}) conectado com sucesso!`, 'success');
+          setEvoStatusMsg('WhatsApp conectado com sucesso!');
+          onNotifyRef.current(`WhatsApp (${evoInstance.trim()}) conectado com sucesso!`, 'success');
+          return;
+        }
+        // Renova automaticamente o QR Code a cada ~45s (15 ticks de 3s), até 3 renovações
+        if (ticks % 15 === 0 && renovacoes < 3 && !renovando) {
+          renovando = true;
+          renovacoes++;
+          setEvoStatusMsg(`Renovando QR Code automaticamente (${renovacoes}/3)...`);
+          void criarOuConectarInstanciaEvolution(
+            { url: evoUrl, instance: evoInstance, apiKey: evoApiKey },
+            emp.id,
+            (msg) => {
+              if (!cancelado) setEvoStatusMsg(msg);
+            }
+          )
+            .then((res) => {
+              if (cancelado) return;
+              if (res.conectado) {
+                clearInterval(timer);
+                setEvoConectado(true);
+                setEvoQrBase64('');
+                setEvoStatusMsg('WhatsApp conectado com sucesso!');
+                onNotifyRef.current(`WhatsApp (${evoInstance.trim()}) conectado com sucesso!`, 'success');
+              } else if (res.qrcodeBase64) {
+                setEvoQrBase64(res.qrcodeBase64);
+                setEvoStatusMsg('QR Code renovado automaticamente — leia no WhatsApp do celular.');
+              }
+            })
+            .finally(() => {
+              renovando = false;
+            });
         }
       });
     }, 3000);
@@ -195,20 +266,31 @@ export function useConfigTab({
       cancelado = true;
       clearInterval(timer);
     };
-  }, [evoQrBase64, evoUrl, evoInstance, evoApiKey]);
+  }, [evoQrAtivo, evoUrl, evoInstance, evoApiKey, emp.id]);
 
   async function handleConectarWhatsAppEvolution() {
-    localStorage.setItem(`gn360_evo_url_${emp.id}`, evoUrl.trim());
-    localStorage.setItem(`gn360_evo_inst_${emp.id}`, evoInstance.trim());
-    localStorage.setItem(`gn360_evo_key_${emp.id}`, evoApiKey.trim());
     setBusy(true);
+    setEvoStatusMsg('Salvando configuração e acordando servidor Evolution...');
     try {
+      await salvarConfigEvolutionEmpresa(sessao, {
+        url: evoUrl.trim(),
+        instance: evoInstance.trim(),
+        apiKey: evoApiKey.trim()
+      });
       const res = await criarOuConectarInstanciaEvolution(
         { url: evoUrl, instance: evoInstance, apiKey: evoApiKey },
-        emp.id
+        emp.id,
+        setEvoStatusMsg
       );
       setEvoConectado(Boolean(res.conectado));
       setEvoQrBase64(res.qrcodeBase64 || '');
+      setEvoStatusMsg(
+        res.conectado
+          ? 'WhatsApp conectado e pronto para atender.'
+          : res.qrcodeBase64
+            ? 'QR Code ativo — leia no celular (renova automaticamente a cada 45s).'
+            : res.msg
+      );
       onNotify(res.msg, res.ok ? 'success' : 'warning');
     } finally {
       setBusy(false);
@@ -216,19 +298,30 @@ export function useConfigTab({
   }
 
   async function handleResetarSessaoWhatsAppEvolution() {
-    localStorage.setItem(`gn360_evo_url_${emp.id}`, evoUrl.trim());
-    localStorage.setItem(`gn360_evo_inst_${emp.id}`, evoInstance.trim());
-    localStorage.setItem(`gn360_evo_key_${emp.id}`, evoApiKey.trim());
     setBusy(true);
     setEvoConectado(false);
     setEvoQrBase64('');
+    setEvoStatusMsg('Resetando sessão WhatsApp na Evolution API...');
     try {
+      await salvarConfigEvolutionEmpresa(sessao, {
+        url: evoUrl.trim(),
+        instance: evoInstance.trim(),
+        apiKey: evoApiKey.trim()
+      });
       const res = await resetarInstanciaEvolution(
         { url: evoUrl, instance: evoInstance, apiKey: evoApiKey },
-        emp.id
+        emp.id,
+        setEvoStatusMsg
       );
       setEvoConectado(Boolean(res.conectado));
       setEvoQrBase64(res.qrcodeBase64 || '');
+      setEvoStatusMsg(
+        res.conectado
+          ? 'WhatsApp conectado e pronto para atender.'
+          : res.qrcodeBase64
+            ? 'Sessão resetada! Leia o novo QR Code no celular (renova a cada 45s).'
+            : res.msg
+      );
       onNotify(res.msg, res.ok ? 'success' : 'warning');
     } finally {
       setBusy(false);
@@ -400,8 +493,15 @@ export function useConfigTab({
         localStorage.setItem(`gn360_empresa_endereco_${emp.id}`, endereco.trim());
         localStorage.setItem(`gn360_empresa_ig_${emp.id}`, instagramEmp.trim());
         localStorage.setItem(`gn360_empresa_fb_${emp.id}`, facebookEmp.trim());
-      } catch {
-        // ignore
+      } catch (err) {
+        console.warn('[useConfigTab] Falha ao gravar dados locais da empresa:', err);
+      }
+      if (evoUrl.trim() || evoInstance.trim() || evoApiKey.trim()) {
+        await salvarConfigEvolutionEmpresa(sessao, {
+          url: evoUrl.trim(),
+          instance: evoInstance.trim(),
+          apiKey: evoApiKey.trim()
+        });
       }
       const intervaloNum = Math.max(1, parseInt(intervaloRefreshMin, 10) || 5);
       const res = await salvarConfiguracoesEmpresa(
@@ -536,7 +636,7 @@ export function useConfigTab({
   }
 
   return {
-    sessao, snapshot, onNotify, onRefreshSyncStatus, onUnidadesAtualizadas, onAtualizarDados, emp, extras, isAdmin, isDonoOuAdmin, nome, setNome, donoNome, setDonoNome, cnpj, setCnpj, telefone, setTelefone, endereco, setEndereco, cidade, setCidade, instagramEmp, setInstagramEmp, facebookEmp, setFacebookEmp, chavePix, setChavePix, tipoChavePix, handleSelecionarTipoChavePix, telegramToken, setTelegramToken, telegramChatId, setTelegramChatId, telegramDirtyRef, empresaDirtyRef, driveUrl, setDriveUrl, spreadsheetUrl, setSpreadsheetUrl, webappUrl, setWebappUrl, permitirEstoqueNegativo, setPermitirEstoqueNegativo, autoRefresh, setAutoRefresh, intervaloRefreshMin, setIntervaloRefreshMin, backupAuto, setBackupAuto, taxaDeliveryPadrao, setTaxaDeliveryPadrao, descontoMaximoDinheiroInput, setDescontoMaximoDinheiroInput, normalizarPercentualDescontoInput, logoUrl, setLogoUrl, supaUrl, setSupaUrl, supaKey, setSupaKey, configMasterPublica, qrTelegramDataUrl, linkBotTelegram, googleClientId, setGoogleClientId, larguraTermica, setLarguraTermica, autoPrintDelivery, setAutoPrintDelivery, evoUrl, setEvoUrl, evoInstance, setEvoInstance, evoApiKey, setEvoApiKey, evoQrBase64, evoConectado, tipoUnidade, setTipoUnidade, nomeNovaUnidade, setNomeNovaUnidade, copiarProdutos, setCopiarProdutos, copiarClientes, setCopiarClientes, busy, handleConectarWhatsAppEvolution, handleResetarSessaoWhatsAppEvolution, handleTestarWhatsAppEvolution, handleAtivarBotPedidosTelegram, handleGerarQrTelegram, handleDetectarChatId, handleConectarGoogleDriveDireto, handleCriarPlanilhaEspelhoSemOAuth, handleSalvarEmpresa, handleSincronizarBridgeAgora, handleTestarTelegram, handleSalvarETestarSupabase, handleCopiarSchemaSql, handleCriarUnidade
+    sessao, snapshot, onNotify, onRefreshSyncStatus, onUnidadesAtualizadas, onAtualizarDados, emp, extras, isAdmin, isDonoOuAdmin, nome, setNome, donoNome, setDonoNome, cnpj, setCnpj, telefone, setTelefone, endereco, setEndereco, cidade, setCidade, instagramEmp, setInstagramEmp, facebookEmp, setFacebookEmp, chavePix, setChavePix, tipoChavePix, handleSelecionarTipoChavePix, telegramToken, setTelegramToken, telegramChatId, setTelegramChatId, telegramDirtyRef, empresaDirtyRef, driveUrl, setDriveUrl, spreadsheetUrl, setSpreadsheetUrl, webappUrl, setWebappUrl, permitirEstoqueNegativo, setPermitirEstoqueNegativo, autoRefresh, setAutoRefresh, intervaloRefreshMin, setIntervaloRefreshMin, backupAuto, setBackupAuto, taxaDeliveryPadrao, setTaxaDeliveryPadrao, descontoMaximoDinheiroInput, setDescontoMaximoDinheiroInput, normalizarPercentualDescontoInput, logoUrl, setLogoUrl, supaUrl, setSupaUrl, supaKey, setSupaKey, configMasterPublica, qrTelegramDataUrl, linkBotTelegram, googleClientId, setGoogleClientId, larguraTermica, setLarguraTermica, autoPrintDelivery, setAutoPrintDelivery, evoUrl, setEvoUrl, evoInstance, setEvoInstance, evoApiKey, setEvoApiKey, evoQrBase64, evoConectado, evoStatusMsg, tipoUnidade, setTipoUnidade, nomeNovaUnidade, setNomeNovaUnidade, copiarProdutos, setCopiarProdutos, copiarClientes, setCopiarClientes, busy, handleConectarWhatsAppEvolution, handleResetarSessaoWhatsAppEvolution, handleTestarWhatsAppEvolution, handleAtivarBotPedidosTelegram, handleGerarQrTelegram, handleDetectarChatId, handleConectarGoogleDriveDireto, handleCriarPlanilhaEspelhoSemOAuth, handleSalvarEmpresa, handleSincronizarBridgeAgora, handleTestarTelegram, handleSalvarETestarSupabase, handleCopiarSchemaSql, handleCriarUnidade
   };
 }
 export type ConfigTabState = ReturnType<typeof useConfigTab>;

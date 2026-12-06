@@ -1,3 +1,4 @@
+import QRCode from 'qrcode';
 import { getSupabaseConfig } from './supabaseClient';
 
 export interface EvolutionEmpresaConfig {
@@ -21,23 +22,47 @@ async function fetchComTimeout(url: string, init: RequestInit, timeoutMs = 20000
   }
 }
 
-export async function acordarEvolutionServer(baseUrl: string, apiKey?: string): Promise<boolean> {
+async function extrairQrDataUrl(base64?: string, code?: string): Promise<string> {
+  const b64 = String(base64 || '').trim();
+  if (b64) return b64;
+  const rawCode = String(code || '').trim();
+  if (!rawCode) return '';
+  try {
+    return await QRCode.toDataURL(rawCode, { width: 280, margin: 1 });
+  } catch (err) {
+    console.warn('[whatsappEvolutionService] Falha ao converter connJson.code para QR DataURL:', err);
+    return '';
+  }
+}
+
+export async function acordarEvolutionServer(
+  baseUrl: string,
+  apiKey?: string,
+  onStatus?: (msg: string) => void
+): Promise<boolean> {
   const urlLimpa = String(baseUrl || '').trim().replace(/\/+$/, '');
   if (!urlLimpa) return false;
   const endpoint = apiKey
     ? `${urlLimpa}/instance/fetchInstances`
     : `${urlLimpa}/`;
   const headers: Record<string, string> = apiKey ? { apikey: apiKey.trim() } : {};
+  const backoffsMs = [2000, 2500, 3000, 3500, 4000, 4500, 5000];
 
-  for (let tentativa = 0; tentativa < 4; tentativa++) {
+  for (let tentativa = 0; tentativa < 8; tentativa++) {
+    if (tentativa > 0) {
+      onStatus?.(`Acordando servidor Evolution (tentativa ${tentativa + 1}/8)...`);
+    }
     try {
       const resp = await fetchComTimeout(endpoint, { method: 'GET', headers }, 20000);
-      if (resp.status < 500) return true;
+      if (resp.ok || resp.status === 401) return true;
+      console.warn(
+        `[whatsappEvolutionService] Cold start tentativa ${tentativa + 1}/8 retornou HTTP ${resp.status}`
+      );
     } catch (err) {
-      console.warn(`[whatsappEvolutionService] Cold start tentativa ${tentativa + 1}:`, err);
+      console.warn(`[whatsappEvolutionService] Cold start tentativa ${tentativa + 1}/8:`, err);
     }
-    if (tentativa < 3) {
-      await new Promise((r) => setTimeout(r, 2000));
+    if (tentativa < 7) {
+      await new Promise((r) => setTimeout(r, backoffsMs[tentativa] ?? 5000));
     }
   }
   return false;
@@ -74,86 +99,41 @@ async function reiniciarInstanciaEvolution(
   baseUrl: string,
   instance: string,
   apiKey: string
-): Promise<void> {
+): Promise<boolean> {
+  const endpoint = `${baseUrl}/instance/restart/${encodeURIComponent(instance)}`;
   try {
-    await fetchComTimeout(
-      `${baseUrl}/instance/restart/${encodeURIComponent(instance)}`,
-      { method: 'PUT', headers: { apikey: apiKey } },
+    let resp = await fetchComTimeout(
+      endpoint,
+      { method: 'POST', headers: { apikey: apiKey } },
       12000
     );
+    if (resp.status === 404) {
+      resp = await fetchComTimeout(
+        endpoint,
+        { method: 'PUT', headers: { apikey: apiKey } },
+        12000
+      );
+    }
+    if (!resp.ok) {
+      console.warn(
+        `[whatsappEvolutionService] Falha ao reiniciar instância Evolution (HTTP ${resp.status})`
+      );
+      return false;
+    }
+    return true;
   } catch (err) {
     console.warn('[whatsappEvolutionService] Falha ao reiniciar instância Evolution:', err);
+    return false;
   }
 }
 
-export async function resetarInstanciaEvolution(
-  cfg: EvolutionEmpresaConfig,
-  empresaId: string
-): Promise<{ ok: boolean; qrcodeBase64?: string; conectado?: boolean; msg: string }> {
-  const baseUrl = cfg.url.trim().replace(/\/+$/, '');
-  const instance = cfg.instance.trim();
-  const apiKey = cfg.apiKey.trim();
-  if (!baseUrl || !instance || !apiKey) {
-    return { ok: false, msg: 'Informe URL da Evolution API, Nome da Instância e API Key.' };
-  }
-
+async function criarInstanciaEvolution(
+  baseUrl: string,
+  instance: string,
+  apiKey: string
+): Promise<{ qrDataUrl: string }> {
   try {
-    await acordarEvolutionServer(baseUrl, apiKey);
-    await fetchComTimeout(
-      `${baseUrl}/instance/logout/${encodeURIComponent(instance)}`,
-      { method: 'DELETE', headers: { apikey: apiKey } },
-      12000
-    ).catch((err) => {
-      console.warn('[whatsappEvolutionService] logout antes do reset:', err);
-      return null;
-    });
-    await fetchComTimeout(
-      `${baseUrl}/instance/delete/${encodeURIComponent(instance)}`,
-      { method: 'DELETE', headers: { apikey: apiKey } },
-      12000
-    ).catch((err) => {
-      console.warn('[whatsappEvolutionService] delete antes do reset:', err);
-      return null;
-    });
-    await new Promise((r) => setTimeout(r, 1200));
-    return await criarOuConectarInstanciaEvolution(cfg, empresaId);
-  } catch (err) {
-    console.warn('[whatsappEvolutionService] Erro ao resetar instância Evolution:', err);
-    return { ok: false, msg: 'Erro ao resetar sessão na Evolution API.' };
-  }
-}
-
-export async function criarOuConectarInstanciaEvolution(
-  cfg: EvolutionEmpresaConfig,
-  empresaId: string
-): Promise<{ ok: boolean; qrcodeBase64?: string; conectado?: boolean; msg: string }> {
-  const baseUrl = cfg.url.trim().replace(/\/+$/, '');
-  const instance = cfg.instance.trim();
-  const apiKey = cfg.apiKey.trim();
-  if (!baseUrl || !instance || !apiKey) {
-    return { ok: false, msg: 'Informe URL da Evolution API, Nome da Instância e API Key.' };
-  }
-
-  const webhookUrl = getWebhookBotPedidosUrl(empresaId, 'evolution');
-
-  try {
-    // 0. Acorda servidor caso esteja em cold start / dormindo (sem precisar clicar em Testar antes)
-    const acordou = await acordarEvolutionServer(baseUrl, apiKey);
-    if (!acordou) {
-      return {
-        ok: false,
-        msg: 'Servidor Evolution no Render ainda está iniciando ou inacessível. Aguarde alguns segundos e tente novamente.'
-      };
-    }
-
-    // 0.1 Se já estiver conectado, retorna imediatamente sem invalidar a sessão
-    const estadoAtual = await obterEstadoConexaoEvolution(cfg);
-    if (estadoAtual === 'open') {
-      return { ok: true, conectado: true, msg: `WhatsApp (${instance}) já está conectado!` };
-    }
-
-    // 1. Garante que a instância existe (ignora 403/409 caso já exista)
-    await fetchComTimeout(
+    const resp = await fetchComTimeout(
       `${baseUrl}/instance/create`,
       {
         method: 'POST',
@@ -165,13 +145,35 @@ export async function criarOuConectarInstanciaEvolution(
         })
       },
       20000
-    ).catch((err) => {
-      console.warn('[whatsappEvolutionService] instance/create (esperado se já existir):', err);
-      return null;
-    });
+    );
+    if (!resp.ok) {
+      console.warn(`[whatsappEvolutionService] instance/create HTTP ${resp.status}`);
+      return { qrDataUrl: '' };
+    }
+    const json = (await resp.json().catch(() => ({}))) as {
+      base64?: string;
+      code?: string;
+      qrcode?: { base64?: string; code?: string };
+    };
+    const qrDataUrl = await extrairQrDataUrl(
+      json.qrcode?.base64 || json.base64,
+      json.qrcode?.code || json.code
+    );
+    return { qrDataUrl };
+  } catch (err) {
+    console.warn('[whatsappEvolutionService] instance/create (esperado se já existir):', err);
+    return { qrDataUrl: '' };
+  }
+}
 
-    // 2. Configura webhook apontando para bot-pedidos (formato Evolution API v2)
-    await fetchComTimeout(
+async function configurarWebhookEvolution(
+  baseUrl: string,
+  instance: string,
+  apiKey: string,
+  webhookUrl: string
+): Promise<void> {
+  try {
+    const resp = await fetchComTimeout(
       `${baseUrl}/webhook/set/${encodeURIComponent(instance)}`,
       {
         method: 'POST',
@@ -187,46 +189,187 @@ export async function criarOuConectarInstanciaEvolution(
         })
       },
       15000
+    );
+    if (!resp.ok) {
+      console.warn(`[whatsappEvolutionService] webhook/set retornou HTTP ${resp.status}`);
+    }
+  } catch (err) {
+    console.warn('[whatsappEvolutionService] webhook/set aviso:', err);
+  }
+}
+
+export async function resetarInstanciaEvolution(
+  cfg: EvolutionEmpresaConfig,
+  empresaId: string,
+  onStatus?: (msg: string) => void
+): Promise<{ ok: boolean; qrcodeBase64?: string; conectado?: boolean; msg: string }> {
+  const baseUrl = cfg.url.trim().replace(/\/+$/, '');
+  const instance = cfg.instance.trim();
+  const apiKey = cfg.apiKey.trim();
+  if (!baseUrl || !instance || !apiKey) {
+    return { ok: false, msg: 'Informe URL da Evolution API, Nome da Instância e API Key.' };
+  }
+
+  try {
+    onStatus?.('Acordando servidor Evolution...');
+    await acordarEvolutionServer(baseUrl, apiKey, onStatus);
+    onStatus?.('Removendo sessão anterior...');
+    const logoutResp = await fetchComTimeout(
+      `${baseUrl}/instance/logout/${encodeURIComponent(instance)}`,
+      { method: 'DELETE', headers: { apikey: apiKey } },
+      12000
     ).catch((err) => {
-      console.warn('[whatsappEvolutionService] webhook/set aviso:', err);
+      console.warn('[whatsappEvolutionService] logout antes do reset:', err);
       return null;
     });
+    if (logoutResp && !logoutResp.ok && logoutResp.status !== 404) {
+      console.warn(`[whatsappEvolutionService] logout retornou HTTP ${logoutResp.status}`);
+    }
+    const delResp = await fetchComTimeout(
+      `${baseUrl}/instance/delete/${encodeURIComponent(instance)}`,
+      { method: 'DELETE', headers: { apikey: apiKey } },
+      12000
+    ).catch((err) => {
+      console.warn('[whatsappEvolutionService] delete antes do reset:', err);
+      return null;
+    });
+    if (delResp && !delResp.ok && delResp.status !== 404) {
+      console.warn(`[whatsappEvolutionService] delete retornou HTTP ${delResp.status}`);
+    }
+    await new Promise((r) => setTimeout(r, 2000));
+    return await criarOuConectarInstanciaEvolution(cfg, empresaId, onStatus);
+  } catch (err) {
+    console.warn('[whatsappEvolutionService] Erro ao resetar instância Evolution:', err);
+    return { ok: false, msg: 'Erro ao resetar sessão na Evolution API.' };
+  }
+}
 
-    // 3. Solicita QR Code com polling (Baileys costuma retornar count: 0 na 1ª chamada)
+export async function criarOuConectarInstanciaEvolution(
+  cfg: EvolutionEmpresaConfig,
+  empresaId: string,
+  onStatus?: (msg: string) => void
+): Promise<{ ok: boolean; qrcodeBase64?: string; conectado?: boolean; msg: string }> {
+  const baseUrl = cfg.url.trim().replace(/\/+$/, '');
+  const instance = cfg.instance.trim();
+  const apiKey = cfg.apiKey.trim();
+  if (!baseUrl || !instance || !apiKey) {
+    return { ok: false, msg: 'Informe URL da Evolution API, Nome da Instância e API Key.' };
+  }
+
+  const webhookUrl = getWebhookBotPedidosUrl(empresaId, 'evolution');
+
+  try {
+    // 0. Acorda servidor caso esteja em cold start / dormindo (sem precisar clicar em Testar antes)
+    onStatus?.('Acordando servidor Evolution...');
+    const acordou = await acordarEvolutionServer(baseUrl, apiKey, onStatus);
+    if (!acordou) {
+      return {
+        ok: false,
+        msg: 'Servidor Evolution no Render ainda está iniciando ou inacessível. Aguarde alguns segundos e tente novamente.'
+      };
+    }
+
+    // 0.1 Se já estiver conectado, retorna imediatamente sem invalidar a sessão
+    onStatus?.('Verificando estado da instância...');
+    const estadoAtual = await obterEstadoConexaoEvolution(cfg);
+    if (estadoAtual === 'open') {
+      return { ok: true, conectado: true, msg: `WhatsApp (${instance}) já está conectado!` };
+    }
+
+    // 1. Só cria a instância se ela ainda não existir (estado === 'unknown')
+    let criouInstancia = false;
+    let qrDaCriacao = '';
+    if (estadoAtual === 'unknown') {
+      onStatus?.(`Criando instância ${instance}...`);
+      criouInstancia = true;
+      const criado = await criarInstanciaEvolution(baseUrl, instance, apiKey);
+      qrDaCriacao = criado.qrDataUrl;
+    }
+
+    // 2. Configura webhook apontando para bot-pedidos (formato Evolution API v2)
+    await configurarWebhookEvolution(baseUrl, instance, apiKey, webhookUrl);
+
+    if (qrDaCriacao) {
+      return {
+        ok: true,
+        qrcodeBase64: qrDaCriacao,
+        msg: 'QR Code gerado! Abra o WhatsApp no celular → Dispositivos Conectados → Ler QR Code.'
+      };
+    }
+
+    // 3. Solicita QR Code com polling de até 8 tentativas (Baileys costuma retornar count: 0 na 1ª chamada)
     let ultimoMsg = '';
-    for (let tentativa = 0; tentativa < 6; tentativa++) {
+    for (let tentativa = 0; tentativa < 8; tentativa++) {
+      onStatus?.(`Solicitando QR Code (tentativa ${tentativa + 1}/8)...`);
       const connResp = await fetchComTimeout(
         `${baseUrl}/instance/connect/${encodeURIComponent(instance)}`,
         { method: 'GET', headers: { apikey: apiKey } },
         20000
       );
+
+      if (connResp.status === 404 && !criouInstancia) {
+        onStatus?.(`Instância ausente; criando ${instance}...`);
+        criouInstancia = true;
+        const criado = await criarInstanciaEvolution(baseUrl, instance, apiKey);
+        await configurarWebhookEvolution(baseUrl, instance, apiKey, webhookUrl);
+        if (criado.qrDataUrl) {
+          return {
+            ok: true,
+            qrcodeBase64: criado.qrDataUrl,
+            msg: 'QR Code gerado! Abra o WhatsApp no celular → Dispositivos Conectados → Ler QR Code.'
+          };
+        }
+        await new Promise((r) => setTimeout(r, 2000));
+        continue;
+      }
+
       const connJson = (await connResp.json().catch(() => ({}))) as {
         base64?: string;
         code?: string;
+        qrcode?: { base64?: string; code?: string };
         instance?: { state?: string };
         message?: string;
       };
 
-      if (connJson.instance?.state === 'open') {
-        return { ok: true, conectado: true, msg: `WhatsApp (${instance}) já está conectado!` };
-      }
-
-      if (connJson.base64) {
+      if (connResp.status === 401 || connResp.status === 403) {
+        console.warn(`[whatsappEvolutionService] instance/connect HTTP ${connResp.status}`);
         return {
-          ok: true,
-          qrcodeBase64: connJson.base64,
-          msg: 'QR Code gerado! Abra o WhatsApp no celular → Dispositivos Conectados → Ler QR Code.'
+          ok: false,
+          msg: `API Key inválida ou sem permissão na Evolution API (HTTP ${connResp.status}).`
         };
       }
 
-      ultimoMsg = connJson.message || '';
+      if (!connResp.ok) {
+        ultimoMsg = connJson.message || `Evolution API retornou HTTP ${connResp.status}.`;
+        console.warn(`[whatsappEvolutionService] instance/connect tentativa ${tentativa + 1}/8:`, ultimoMsg);
+      } else {
+        if (connJson.instance?.state === 'open') {
+          return { ok: true, conectado: true, msg: `WhatsApp (${instance}) já está conectado!` };
+        }
 
-      // Se após 3 tentativas ainda não gerou QR (sessão travada em connecting), reinicia a instância
-      if (tentativa === 2) {
-        await reiniciarInstanciaEvolution(baseUrl, instance, apiKey);
+        const qrDataUrl = await extrairQrDataUrl(
+          connJson.base64 || connJson.qrcode?.base64,
+          connJson.code || connJson.qrcode?.code
+        );
+        if (qrDataUrl) {
+          return {
+            ok: true,
+            qrcodeBase64: qrDataUrl,
+            msg: 'QR Code gerado! Abra o WhatsApp no celular → Dispositivos Conectados → Ler QR Code.'
+          };
+        }
+        ultimoMsg = connJson.message || ultimoMsg;
       }
 
-      if (tentativa < 5) {
+      // Na tentativa 3 (índice 2), reinicia a instância via POST /instance/restart caso a sessão esteja travada
+      if (tentativa === 2) {
+        onStatus?.('Reiniciando instância Evolution...');
+        await reiniciarInstanciaEvolution(baseUrl, instance, apiKey);
+        await new Promise((r) => setTimeout(r, 3000));
+        continue;
+      }
+
+      if (tentativa < 7) {
         await new Promise((r) => setTimeout(r, 2500));
       }
     }
@@ -288,7 +431,8 @@ export async function enviarTesteWhatsAppEvolution(
       return { ok: false, msg: `Evolution API retornou HTTP ${resp.status}.` };
     }
     return { ok: true, msg: 'Mensagem de teste enviada no WhatsApp com sucesso!' };
-  } catch {
+  } catch (err) {
+    console.warn('[whatsappEvolutionService] Erro de rede ao enviar teste WhatsApp:', err);
     return { ok: false, msg: 'Erro de rede ao enviar mensagem pela Evolution API.' };
   }
 }
@@ -309,7 +453,8 @@ export async function registrarWebhookTelegramBotPedidos(
       return { ok: false, msg: data.description || 'Não foi possível ativar o webhook no Telegram.' };
     }
     return { ok: true, msg: 'Bot de Pedidos Delivery ativado no Telegram!' };
-  } catch {
+  } catch (err) {
+    console.warn('[whatsappEvolutionService] Erro ao configurar webhook do Telegram:', err);
     return { ok: false, msg: 'Erro de rede ao configurar webhook do Telegram.' };
   }
 }

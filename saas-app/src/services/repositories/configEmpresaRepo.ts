@@ -423,3 +423,49 @@ export async function vincularChatIdDonoAutomatico(
   };
 }
 
+export interface ConfigEvolutionSalva {
+  url: string;
+  instance: string;
+  apiKey: string;
+}
+
+export async function obterConfigEvolutionEmpresa(
+  sessao: SessaoAtiva
+): Promise<ConfigEvolutionSalva | null> {
+  const empId = sessao.unidadeAtivaId;
+  const client = getTenantSupabaseClient(sessao);
+  const res = await lerChaveConfigSaas<ConfigEvolutionSalva | null>(
+    client,
+    `EVO_CFG_${empId}`,
+    `gn360_evo_cfg_${empId}`,
+    null
+  );
+  if (!res || (!res.url && !res.instance && !res.apiKey)) return null;
+  return {
+    url: String(res.url || '').trim(),
+    instance: String(res.instance || '').trim(),
+    apiKey: String(res.apiKey || '').trim()
+  };
+}
+
+export async function salvarConfigEvolutionEmpresa(
+  sessao: SessaoAtiva,
+  cfg: ConfigEvolutionSalva
+): Promise<void> {
+  const empId = sessao.unidadeAtivaId;
+  const payload: ConfigEvolutionSalva = {
+    url: String(cfg.url || '').trim(),
+    instance: String(cfg.instance || '').trim(),
+    apiKey: String(cfg.apiKey || '').trim()
+  };
+  try {
+    if (payload.url) localStorage.setItem(`gn360_evo_url_${empId}`, payload.url);
+    if (payload.instance) localStorage.setItem(`gn360_evo_inst_${empId}`, payload.instance);
+    if (payload.apiKey) localStorage.setItem(`gn360_evo_key_${empId}`, payload.apiKey);
+  } catch (err) {
+    registrarErroOperacional('dataRepository.salvarConfigEvolutionEmpresa', err, { empresaId: empId }, 'aviso');
+  }
+  const client = getTenantSupabaseClient(sessao);
+  await gravarChaveConfigSaas(client, `EVO_CFG_${empId}`, `gn360_evo_cfg_${empId}`, payload);
+}
+
