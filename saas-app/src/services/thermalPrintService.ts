@@ -170,6 +170,8 @@ interface AndroidThermalBridgeLike {
 
 const KEY_ANDROID_BT_ADDR = 'gn360_android_bt_addr';
 const KEY_ANDROID_BT_NAME = 'gn360_android_bt_name';
+const KEY_BT_BLE_ID = 'gn360_bt_ble_id';
+const KEY_BT_BLE_NAME = 'gn360_bt_ble_name';
 const KEY_SERIAL_SAVED = 'gn360_serial_saved';
 const KEY_SERIAL_BAUD = 'gn360_serial_baud';
 
@@ -185,6 +187,17 @@ function getSavedAndroidPrinter(): { address: string; name: string } | null {
     const name = localStorage.getItem(KEY_ANDROID_BT_NAME) || '';
     return address ? { address, name } : null;
   } catch {
+    return null;
+  }
+}
+
+function getSavedBlePrinter(): { id: string; name: string } | null {
+  try {
+    const id = localStorage.getItem(KEY_BT_BLE_ID) || '';
+    const name = localStorage.getItem(KEY_BT_BLE_NAME) || '';
+    return id ? { id, name } : null;
+  } catch (err) {
+    console.warn('[thermalPrintService] Falha ao ler impressora BLE salva:', err);
     return null;
   }
 }
@@ -277,6 +290,8 @@ export function getStatusImpressoraBluetooth(): { conectada: boolean; nome: stri
   const androidDev = getAndroidBridge() ? getSavedAndroidPrinter() : null;
   if (androidDev) return { conectada: true, nome: androidDev.name || androidDev.address };
   if (btCharacteristic) return { conectada: true, nome: btDeviceName || 'Bluetooth BLE' };
+  const savedBle = getSavedBlePrinter();
+  if (savedBle) return { conectada: true, nome: savedBle.name || 'Bluetooth BLE (Auto-reconexão)' };
   if (serialPort || hasSavedSerialPrinter()) {
     return { conectada: true, nome: 'Bluetooth / Porta COM (Sob Demanda)' };
   }
@@ -289,14 +304,75 @@ export async function desconectarImpressoraTermica(): Promise<void> {
   try {
     localStorage.removeItem(KEY_ANDROID_BT_ADDR);
     localStorage.removeItem(KEY_ANDROID_BT_NAME);
+    localStorage.removeItem(KEY_BT_BLE_ID);
+    localStorage.removeItem(KEY_BT_BLE_NAME);
     localStorage.removeItem(KEY_SERIAL_SAVED);
     localStorage.removeItem(KEY_SERIAL_BAUD);
-  } catch {
-    // ignore
+  } catch (err) {
+    console.warn('[thermalPrintService] Falha ao limpar estado da impressora:', err);
   }
   const p = serialPort;
   serialPort = null;
   await closePortSafely(p);
+}
+
+/**
+ * Tenta reconectar silenciosamente a última impressora Bluetooth BLE autorizada
+ * após recarregamento ou atualização da página Web (via navigator.bluetooth.getDevices).
+ */
+export async function reconectarImpressoraBluetoothSalva(): Promise<boolean> {
+  if (btCharacteristic) return true;
+  const savedBle = getSavedBlePrinter();
+  if (!savedBle || typeof navigator === 'undefined') return false;
+
+  const nav = navigator as unknown as {
+    bluetooth?: {
+      getDevices?: () => Promise<
+        Array<{
+          id?: string;
+          name?: string;
+          gatt?: {
+            connect: () => Promise<{
+              getPrimaryServices: () => Promise<
+                Array<{
+                  getCharacteristics: () => Promise<
+                    Array<{
+                      properties: { write?: boolean; writeWithoutResponse?: boolean };
+                      writeValue: (d: BufferSource) => Promise<void>;
+                    }>
+                  >;
+                }>
+              >;
+            }>;
+          };
+        }>
+      >;
+    };
+  };
+
+  if (!nav.bluetooth?.getDevices) return false;
+  try {
+    const devices = await nav.bluetooth.getDevices();
+    const alvo =
+      devices.find((d) => d.id && d.id === savedBle.id) ||
+      devices.find((d) => d.name && d.name === savedBle.name);
+    if (!alvo?.gatt) return false;
+
+    const server = await alvo.gatt.connect();
+    const services = await server.getPrimaryServices();
+    for (const svc of services) {
+      const chars = await svc.getCharacteristics();
+      const writable = chars.find((c) => c.properties.write || c.properties.writeWithoutResponse);
+      if (writable) {
+        btCharacteristic = writable;
+        btDeviceName = alvo.name || savedBle.name || 'Térmica Bluetooth';
+        return true;
+      }
+    }
+  } catch (err) {
+    console.warn('[thermalPrintService] Reconexão silenciosa BLE falhou:', err);
+  }
+  return false;
 }
 
 export async function conectarImpressoraBluetooth(): Promise<{ ok: boolean; msg: string }> {
@@ -338,6 +414,7 @@ export async function conectarImpressoraBluetooth(): Promise<{ ok: boolean; msg:
   const nav = navigator as unknown as {
     bluetooth?: {
       requestDevice: (opts: unknown) => Promise<{
+        id?: string;
         name?: string;
         gatt?: {
           connect: () => Promise<{
@@ -378,6 +455,12 @@ export async function conectarImpressoraBluetooth(): Promise<{ ok: boolean; msg:
       if (writable) {
         btCharacteristic = writable;
         btDeviceName = dev.name || 'Térmica Bluetooth';
+        try {
+          if (dev.id) localStorage.setItem(KEY_BT_BLE_ID, dev.id);
+          localStorage.setItem(KEY_BT_BLE_NAME, btDeviceName);
+        } catch (err) {
+          console.warn('[thermalPrintService] Falha ao salvar impressora BLE:', err);
+        }
         return { ok: true, msg: `Impressora "${btDeviceName}" conectada via Bluetooth!` };
       }
     }
@@ -484,6 +567,9 @@ async function enviarEscPosDireto(textoLimpo: string, largura: LarguraBobinaTerm
         msg?: string;
       };
       return { ok: Boolean(parsed.ok), msg: parsed.msg };
+    }
+    if (!btCharacteristic && getSavedBlePrinter()) {
+      await reconectarImpressoraBluetoothSalva();
     }
     if (btCharacteristic) {
       for (let i = 0; i < full.length; i += 100) {

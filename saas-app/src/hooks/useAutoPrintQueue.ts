@@ -3,6 +3,7 @@ import type { PainelSnapshot, SessaoAtiva } from '../types/domain';
 import {
   getAutoPrintDeliveryEmpresa,
   imprimirCupomTermicoDelivery,
+  reconectarImpressoraBluetoothSalva,
   type PrintPreviewPayload
 } from '../services/thermalPrintService';
 import { beep } from '../utils/soundFeedback';
@@ -19,6 +20,11 @@ export function useAutoPrintQueue({
   onPrintPreview
 }: UseAutoPrintQueueParams): void {
   const seenDeliveryIdsRef = useRef<Set<string> | null>(null);
+
+  useEffect(() => {
+    if (!sessao) return;
+    void reconectarImpressoraBluetoothSalva();
+  }, [sessao]);
 
   // Auto-impressão global de novos pedidos Delivery (funciona em qualquer aba)
   useEffect(() => {
