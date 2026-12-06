@@ -76,7 +76,7 @@ flowchart LR
 | `LoginScreen.tsx` | Autenticação multi-tenant, seleção de unidade e fluxo inicial de acesso. |
 | `Header.tsx` | Cabeçalho operacional com seletor de unidade, status de sincronização, atalhos financeiros/config e link seguro para planilha. |
 | `PdvTab.tsx` | Frente de caixa (PDV Balcão), carrinho, seleção de cliente/pagamento e emissão de venda direta. |
-| `ComandasTab.tsx` + `comandas/*` | Orquestrador + hook `useComandas` e subcomponentes (`ComandasAbertasGrid`, `ComandaDetalhesModal` com troca de mesa/identificação via `comandasMesaRepo.ts`, `FechamentoDivisaoModal`, `ComandasEncerradasList`). |
+| `ComandasTab.tsx` + `comandas/*` | Orquestrador + hook `useComandas` e subcomponentes (`ComandasAbertasGrid`, `ConfigurarMesasModal`, `ComandaDetalhesModal` com troca exclusiva de `mesa` via `comandasMesaRepo.ts` preservando `cliente`, `FechamentoDivisaoModal`, `ComandasEncerradasList`). |
 | `DeliveryTab.tsx` + `delivery/*` | Orquestrador + hook `useDelivery` e subcomponentes (`EntregadoresResumoBar`, `NovoPedidoDeliveryModal`, `DeliveryKanbanList`). |
 | `MonitorTab.tsx` | Tela de produção (`Monitor Preparo`) para comandas e pedidos Delivery em preparo. |
 | `MonitorDeliveryTab.tsx` | Tela de expedição/motoboys (`Monitor Delivery`) e gestão em 3 cards (`Em Rota`, `Cadastrar Motoboy`, `Motoboys Cadastrados`). |

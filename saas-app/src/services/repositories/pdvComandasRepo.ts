@@ -277,10 +277,12 @@ export async function registrarVendaPdv(
 
 export async function abrirComanda(
   sessao: SessaoAtiva,
-  cliente: string
+  cliente: string,
+  mesa = ''
 ): Promise<{ ok: boolean; msg: string; comanda?: Comanda }> {
   const empId = sessao.unidadeAtivaId;
   const nomeCli = cliente.trim();
+  const mesaLimpa = formatarPadraoEscrita(mesa.trim());
   if (!nomeCli) return { ok: false, msg: 'Informe o nome do cliente para abrir a comanda.' };
   const nomeChave = normalizarNomeClienteChave(nomeCli);
   const ehGenerico = !nomeChave || nomeChave === 'balcao' || nomeChave === 'cliente balcao';
@@ -314,6 +316,7 @@ export async function abrirComanda(
       empresa_id: empId,
       pedido: pedidoSeq,
       cliente: formatarPadraoEscrita(nomeCli) || 'Balcão',
+      mesa: mesaLimpa,
       status: 'ABERTA',
       data_abertura: new Date().toISOString(),
       total: 0,
@@ -346,6 +349,7 @@ export async function abrirComanda(
     empresa_id: empId,
     pedido: pedidoLocal,
     cliente: nomeCli,
+    mesa: mesaLimpa,
     status: 'ABERTA',
     data_abertura: new Date().toISOString(),
     total: 0,
@@ -581,7 +585,8 @@ export async function abrirComandaComItens(
   sessao: SessaoAtiva,
   clienteNome: string,
   itens: ItemCarrinho[],
-  permitirEstoqueNegativo = false
+  permitirEstoqueNegativo = false,
+  mesa = ''
 ): Promise<{ ok: boolean; msg: string; comanda?: Comanda }> {
   if (itens.length === 0) {
     return { ok: false, msg: 'Adicione itens ao carrinho antes de abrir a comanda.' };
@@ -663,7 +668,7 @@ export async function abrirComandaComItens(
   }
 
   const nomeFinal = clienteNome.trim() || 'Balcão';
-  const aberta = await abrirComanda(sessao, nomeFinal);
+  const aberta = await abrirComanda(sessao, nomeFinal, mesa);
   if (!aberta.ok || !aberta.comanda) {
     if (client && isErroRedeOffline(aberta.msg)) {
       enfileirarOperacaoOffline(empId, 'ABRIR_COMANDA', {

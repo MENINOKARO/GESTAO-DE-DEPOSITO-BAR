@@ -16,7 +16,7 @@ export async function obterComandasSnapshotParcial(sessao: SessaoAtiva): Promise
   const cutoff7dIso = new Date(Date.now() - 7 * 86400000).toISOString();
   const { data: cmdRows, error } = await client
     .from('comandas')
-    .select('id,empresa_id,pedido,cliente,status,data_abertura,data_fechamento,total,pago,saldo,operador')
+    .select('id,empresa_id,pedido,cliente,mesa,status,data_abertura,data_fechamento,total,pago,saldo,operador')
     .eq('empresa_id', empId)
     .or(`status.eq.ABERTA,data_abertura.gte.${cutoff7dIso}`)
     .order('data_abertura', { ascending: false });
@@ -129,7 +129,7 @@ export async function obterHistoricoComandasDeliveryPeriodo(
   const [cmdRes, delRes] = await Promise.all([
     client
       .from('comandas')
-      .select('id,empresa_id,pedido,cliente,status,data_abertura,data_fechamento,total,pago,saldo,operador')
+      .select('id,empresa_id,pedido,cliente,mesa,status,data_abertura,data_fechamento,total,pago,saldo,operador')
       .eq('empresa_id', empId)
       .gte('data_abertura', iniIso)
       .lte('data_abertura', fimIso)

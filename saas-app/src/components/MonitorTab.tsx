@@ -46,7 +46,7 @@ export function MonitorTab({ sessao, comandas, deliverys, onNotify, onVoltarSist
         chave: `CMD-${c.id}`,
         tipo: 'COMANDA',
         codigo: c.pedido || c.id.slice(-4),
-        cliente: c.cliente || 'Balcão / Mesa',
+        cliente: c.mesa ? `🪑 ${c.mesa} — ${c.cliente || 'Cliente'}` : c.cliente || 'Balcão / Mesa',
         dataIso: c.data_abertura,
         statusLabel: 'COMANDA ABERTA',
         detalhe: c.operador ? `Atendente: ${c.operador}` : 'Direcionar p/ Balcão / Mesa',

@@ -1,9 +1,14 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Comanda, SessaoAtiva } from '../../types/domain';
-import { renomearMesaComanda } from '../repositories/comandasMesaRepo';
+import {
+  carregarMesasUnidadeLocal,
+  salvarMesasUnidade,
+  trocarMesaComanda
+} from '../repositories/comandasMesaRepo';
 
 const eqMock = vi.fn().mockReturnThis();
 const updateMock = vi.fn(() => ({ eq: eqMock }));
+const upsertMock = vi.fn().mockResolvedValue({ error: null });
 const insertMock = vi.fn().mockResolvedValue({ error: null });
 
 vi.mock('../repositories/sharedRepoHelpers', () => ({
@@ -12,6 +17,9 @@ vi.mock('../repositories/sharedRepoHelpers', () => ({
       if (tabela === 'comandas') {
         eqMock.mockReturnValueOnce({ eq: vi.fn().mockResolvedValue({ error: null }) });
         return { update: updateMock };
+      }
+      if (tabela === 'config') {
+        return { upsert: upsertMock };
       }
       return { insert: insertMock };
     }
@@ -56,7 +64,8 @@ const comandaMock: Comanda = {
   id: 'CMD-1',
   empresa_id: 'EMP-1',
   pedido: '0012',
-  cliente: 'Mesa 04',
+  cliente: 'João Silva',
+  mesa: 'Mesa 04',
   status: 'ABERTA',
   data_abertura: '2026-12-05T18:00:00Z',
   total: 80,
@@ -66,29 +75,46 @@ const comandaMock: Comanda = {
   itens: []
 };
 
-describe('renomearMesaComanda', () => {
-  it('bloqueia troca de mesa em comanda já paga', async () => {
-    const res = await renomearMesaComanda(
+describe('comandasMesaRepo (Mesa separada do Cliente)', () => {
+  beforeEach(() => {
+    const store = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+      setItem: (k: string, v: string) => {
+        store.set(k, String(v));
+      },
+      removeItem: (k: string) => {
+        store.delete(k);
+      }
+    });
+    vi.clearAllMocks();
+  });
+
+  it('bloqueia troca de mesa em comanda já paga ou para a mesma mesa', async () => {
+    const paga = await trocarMesaComanda(
       sessaoMock,
       { ...comandaMock, status: 'PAGA' },
       'Mesa 10'
     );
-    expect(res.ok).toBe(false);
-  });
+    expect(paga.ok).toBe(false);
 
-  it('bloqueia nome vazio ou idêntico ao atual', async () => {
-    const vazio = await renomearMesaComanda(sessaoMock, comandaMock, '   ');
-    expect(vazio.ok).toBe(false);
-
-    const igual = await renomearMesaComanda(sessaoMock, comandaMock, 'Mesa 04');
+    const igual = await trocarMesaComanda(sessaoMock, comandaMock, 'Mesa 04');
     expect(igual.ok).toBe(false);
   });
 
-  it('atualiza mesa no Supabase com filtro por id e empresa_id e registra auditoria', async () => {
-    const res = await renomearMesaComanda(sessaoMock, comandaMock, 'mesa 10 - joao');
+  it('altera apenas a mesa no Supabase preservando o nome do cliente e registra auditoria', async () => {
+    const res = await trocarMesaComanda(sessaoMock, comandaMock, 'mesa 10');
     expect(res.ok).toBe(true);
-    expect(res.nomeAtualizado).toBe('Mesa 10 - Joao');
-    expect(updateMock).toHaveBeenCalledWith({ cliente: 'Mesa 10 - Joao' });
+    expect(res.mesaAtualizada).toBe('Mesa 10');
+    expect(updateMock).toHaveBeenCalledWith({ mesa: 'Mesa 10' });
     expect(insertMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('salva e carrega o cadastro de mesas da unidade', async () => {
+    const res = await salvarMesasUnidade(sessaoMock, ['mesa 01', 'mesa 02', 'mesa 01']);
+    expect(res.ok).toBe(true);
+    expect(res.mesas).toEqual(['Mesa 01', 'Mesa 02']);
+    expect(carregarMesasUnidadeLocal('EMP-1')).toEqual(['Mesa 01', 'Mesa 02']);
+    expect(upsertMock).toHaveBeenCalledTimes(1);
   });
 });

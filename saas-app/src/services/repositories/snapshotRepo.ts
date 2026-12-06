@@ -343,7 +343,7 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
         .limit(500),
       client
         .from('comandas')
-        .select('id,empresa_id,pedido,cliente,status,data_abertura,data_fechamento,total,pago,saldo,operador')
+        .select('id,empresa_id,pedido,cliente,mesa,status,data_abertura,data_fechamento,total,pago,saldo,operador')
         .eq('empresa_id', empId)
         .or(`status.eq.ABERTA,data_abertura.gte.${cutoff7dIso}`)
         .order('data_abertura', { ascending: false }),
@@ -429,6 +429,14 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
       for (const row of cfgRes.data as Array<{ chave?: string; valor?: string }>) {
         const k = String(row.chave || '').trim().toUpperCase();
         if (k) cfgMap[k] = String(row.valor ?? '').trim();
+      }
+    }
+    const chaveMesasCfg = `MESAS_UNIDADE_${empSuffixUpper}`;
+    if (cfgMap[chaveMesasCfg] !== undefined) {
+      try {
+        localStorage.setItem(`gn360_mesas_${empId}`, cfgMap[chaveMesasCfg]);
+      } catch (err) {
+        registrarErroOperacional('snapshotRepo.salvarMesasLocal', err, { empresaId: empId }, 'aviso');
       }
     }
 

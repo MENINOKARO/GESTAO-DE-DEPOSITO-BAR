@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import type { Cliente, Comanda, ComandaItem, Empresa, FormaPagamento, MovimentoCaixa, Produto, SessaoAtiva } from '../types/domain';
 import {
   abrirComanda, adicionarItemComanda, arquivarComandasQuitadasOuVazias,
-  receberEFecharComanda, registrarPagamentoParcialComanda, removerItemComanda, renomearMesaComanda
+  carregarMesasUnidadeLocal, receberEFecharComanda, registrarPagamentoParcialComanda,
+  removerItemComanda, salvarMesasUnidade, trocarMesaComanda
 } from '../services/dataRepository';
 import { carregarConfigsExtrasLocal } from '../services/repositories/sharedRepoHelpers';
 import { calcularDescontoDinheiro, parsePercentualDesconto } from '../utils/descontoDinheiro';
@@ -35,6 +36,11 @@ export function useComandas({
   permitirEstoqueNegativo, onNotify, onAtualizar
 }: ComandasTabProps) {
   const [clienteNovo, setClienteNovo] = useState('');
+  const [mesaNova, setMesaNova] = useState('');
+  const [mesasUnidade, setMesasUnidade] = useState<string[]>(() =>
+    carregarMesasUnidadeLocal(sessao.unidadeAtivaId)
+  );
+  const [modalConfigMesasAberto, setModalConfigMesasAberto] = useState(false);
   const [modalClienteAberto, setModalClienteAberto] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -80,6 +86,14 @@ export function useComandas({
   }, [comandas, isVendedor, sessao.usuario.username]);
 
   const abertas = useMemo(() => comandasVisiveis.filter((c) => c.status === 'ABERTA'), [comandasVisiveis]);
+  const mapaMesasOcupadas = useMemo(() => {
+    const mapa = new Map<string, Comanda>();
+    for (const c of abertas) {
+      const m = String(c.mesa || '').trim().toLowerCase();
+      if (m) mapa.set(m, c);
+    }
+    return mapa;
+  }, [abertas]);
   const encerradas = useMemo(() => comandasVisiveis.filter((c) => c.status !== 'ABERTA'), [comandasVisiveis]);
 
   const qtdQuitadasOuVazias = abertas.filter((c) => c.saldo <= 0.009 || c.total <= 0).length;
@@ -127,9 +141,10 @@ export function useComandas({
     }
     setBusy(true);
     try {
-      const res = await abrirComanda(sessao, nomeFinal);
+      const res = await abrirComanda(sessao, nomeFinal, mesaNova);
       if (res.ok && res.comanda) {
         setClienteNovo('');
+        setMesaNova('');
         onNotify(res.msg, 'success');
         await onAtualizar();
       } else {
@@ -418,10 +433,10 @@ export function useComandas({
     }
   }
 
-  async function handleRenomearMesaComanda(comanda: Comanda, novoNome: string): Promise<boolean> {
+  async function handleTrocarMesaComanda(comanda: Comanda, novaMesa: string): Promise<boolean> {
     setBusy(true);
     try {
-      const res = await renomearMesaComanda(sessao, comanda, novoNome);
+      const res = await trocarMesaComanda(sessao, comanda, novaMesa);
       if (res.ok) {
         beep();
         onNotify(res.msg, 'success');
@@ -429,6 +444,22 @@ export function useComandas({
         return true;
       }
       beepErro();
+      onNotify(res.msg, 'error');
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSalvarMesasUnidade(mesas: string[]): Promise<boolean> {
+    setBusy(true);
+    try {
+      const res = await salvarMesasUnidade(sessao, mesas);
+      setMesasUnidade(res.mesas);
+      if (res.ok) {
+        onNotify(res.msg, 'success');
+        return true;
+      }
       onNotify(res.msg, 'error');
       return false;
     } finally {
@@ -481,7 +512,7 @@ export function useComandas({
   const subtotalAddPreview = qtdAdd * unitAddNum;
 
   return {
-    sessao, empresa, comandas, produtos, clientes, caixa, permitirEstoqueNegativo, onNotify, onAtualizar, clienteNovo, setClienteNovo, modalClienteAberto, setModalClienteAberto, busy, setBusy, comandaDetalhesId, setComandaDetalhesId, secaoAddAberta, setSecaoAddAberta, prodAddId, setProdAddId, qtdAdd, setQtdAdd, unitAdd, setUnitAdd, itemEstornar, setItemEstornar, comandaFecharId, setComandaFecharId, comandaEncerrarZerada, setComandaEncerrarZerada, valorPagar, setValorPagar, formaFechar, setFormaFechar, valorRecebidoDinheiro, setValorRecebidoDinheiro, obsOutroFechar, setObsOutroFechar, cobrarTaxa10, setCobrarTaxa10, taxaServicoInput, setTaxaServicoInput, descontoDinheiroInput, setDescontoDinheiroInput, limiteDescontoDinheiro, descontoInfoComanda, podeAplicarDescontoComanda, jaTeveDescontoComanda, comandaEncerradaVisualizar, setComandaEncerradaVisualizar, promptImprimirComanda, setPromptImprimirComanda, isDonoOuAdmin, isVendedor, abertas, encerradas, qtdQuitadasOuVazias, produtosOrdenados, obterSaldoComanda, obterPagamentosComanda, handleAbrir, abrirDetalhes, handleSelectProdutoAdd, handleConfirmarAddItem, handleConfirmarEstornoItem, handleRenomearMesaComanda, acionarEncerramentoCard, abrirModalFecharComanda, handleConfirmarEncerrarZerada, handleExecutarPagamentoComanda, handleArquivarLote, comandaDetalhes, comandaFechar, saldoModalFechar, valModalFecharNum, recebidoDinNum, valParcialEfetivo, restanteAposModal, taxaServicoNum, totalACobrarComTaxa, trocoModal, unitAddNum, subtotalAddPreview, isParcialValido
+    sessao, empresa, comandas, produtos, clientes, caixa, permitirEstoqueNegativo, onNotify, onAtualizar, clienteNovo, setClienteNovo, mesaNova, setMesaNova, mesasUnidade, modalConfigMesasAberto, setModalConfigMesasAberto, mapaMesasOcupadas, modalClienteAberto, setModalClienteAberto, busy, setBusy, comandaDetalhesId, setComandaDetalhesId, secaoAddAberta, setSecaoAddAberta, prodAddId, setProdAddId, qtdAdd, setQtdAdd, unitAdd, setUnitAdd, itemEstornar, setItemEstornar, comandaFecharId, setComandaFecharId, comandaEncerrarZerada, setComandaEncerrarZerada, valorPagar, setValorPagar, formaFechar, setFormaFechar, valorRecebidoDinheiro, setValorRecebidoDinheiro, obsOutroFechar, setObsOutroFechar, cobrarTaxa10, setCobrarTaxa10, taxaServicoInput, setTaxaServicoInput, descontoDinheiroInput, setDescontoDinheiroInput, limiteDescontoDinheiro, descontoInfoComanda, podeAplicarDescontoComanda, jaTeveDescontoComanda, comandaEncerradaVisualizar, setComandaEncerradaVisualizar, promptImprimirComanda, setPromptImprimirComanda, isDonoOuAdmin, isVendedor, abertas, encerradas, qtdQuitadasOuVazias, produtosOrdenados, obterSaldoComanda, obterPagamentosComanda, handleAbrir, abrirDetalhes, handleSelectProdutoAdd, handleConfirmarAddItem, handleConfirmarEstornoItem, handleTrocarMesaComanda, handleSalvarMesasUnidade, acionarEncerramentoCard, abrirModalFecharComanda, handleConfirmarEncerrarZerada, handleExecutarPagamentoComanda, handleArquivarLote, comandaDetalhes, comandaFechar, saldoModalFechar, valModalFecharNum, recebidoDinNum, valParcialEfetivo, restanteAposModal, taxaServicoNum, totalACobrarComTaxa, trocoModal, unitAddNum, subtotalAddPreview, isParcialValido
   };
 }
 export type ComandasState = ReturnType<typeof useComandas>;

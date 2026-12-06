@@ -188,6 +188,7 @@ CREATE TABLE IF NOT EXISTS public.comandas (
     empresa_id TEXT NOT NULL REFERENCES public.empresas(id) ON DELETE CASCADE,
     pedido TEXT NOT NULL,
     cliente TEXT NOT NULL,
+    mesa TEXT DEFAULT '',
     status TEXT NOT NULL DEFAULT 'ABERTA' CHECK (status IN ('ABERTA', 'PAGA', 'CANCELADA')),
     data_abertura TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     data_fechamento TIMESTAMPTZ,

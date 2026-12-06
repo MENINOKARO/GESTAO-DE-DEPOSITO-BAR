@@ -17,6 +17,11 @@ export function ComandasAbertasGrid({ cm }: { cm: ComandasState }) {
     onAtualizar,
     clienteNovo,
     setClienteNovo,
+    mesaNova,
+    setMesaNova,
+    mesasUnidade,
+    setModalConfigMesasAberto,
+    mapaMesasOcupadas,
     setModalClienteAberto,
     busy,
     setComandaEncerradaVisualizar,
@@ -48,10 +53,29 @@ export function ComandasAbertasGrid({ cm }: { cm: ComandasState }) {
 
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <input
+              list="listaMesasUnidade"
+              className="field-input"
+              style={{ width: 155 }}
+              placeholder="Mesa (opcional)..."
+              value={mesaNova}
+              onChange={(e) => setMesaNova(e.target.value)}
+            />
+            <datalist id="listaMesasUnidade">
+              {mesasUnidade.map((m) => {
+                const ocupada = mapaMesasOcupadas.get(m.toLowerCase());
+                return (
+                  <option key={m} value={m}>
+                    {ocupada ? `🟡 Ocupada (${ocupada.cliente})` : '🟢 Livre'}
+                  </option>
+                );
+              })}
+            </datalist>
+
+            <input
               list="listaClientesComanda"
               className="field-input"
-              style={{ width: 210 }}
-              placeholder="Cliente / Mesa..."
+              style={{ width: 195 }}
+              placeholder="Nome do Cliente..."
               value={clienteNovo}
               onChange={(e) => setClienteNovo(e.target.value)}
             />
@@ -60,6 +84,15 @@ export function ComandasAbertasGrid({ cm }: { cm: ComandasState }) {
                 <option key={c.id} value={c.nome} />
               ))}
             </datalist>
+
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setModalConfigMesasAberto(true)}
+              title="Cadastrar e gerenciar mesas da unidade"
+            >
+              🪑 Mesas ({mesasUnidade.length})
+            </button>
 
             <button
               type="button"
@@ -138,8 +171,13 @@ export function ComandasAbertasGrid({ cm }: { cm: ComandasState }) {
                     📋 Toque no card para ver itens &amp; gerenciar
                   </div>
 
-                  <div style={{ fontWeight: 700, fontSize: 14.5, marginTop: 8 }}>
-                    👤 {c.cliente}
+                  <div style={{ fontWeight: 700, fontSize: 14.5, marginTop: 8, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    {c.mesa && (
+                      <span className="badge badge-purple" style={{ fontSize: 11 }}>
+                        🪑 {c.mesa}
+                      </span>
+                    )}
+                    <span>👤 {c.cliente}</span>
                   </div>
 
                   <div

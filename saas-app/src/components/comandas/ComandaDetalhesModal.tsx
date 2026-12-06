@@ -27,12 +27,14 @@ export function ComandaDetalhesModal({ cm }: { cm: ComandasState }) {
     setQtdAdd,
     setItemEstornar,
     isDonoOuAdmin,
+    mesasUnidade,
+    mapaMesasOcupadas,
     produtosOrdenados,
     obterSaldoComanda,
     obterPagamentosComanda,
     handleSelectProdutoAdd,
     handleConfirmarAddItem,
-    handleRenomearMesaComanda,
+    handleTrocarMesaComanda,
     acionarEncerramentoCard,
     comandaDetalhes,
     subtotalAddPreview
@@ -67,24 +69,32 @@ export function ComandaDetalhesModal({ cm }: { cm: ComandasState }) {
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span>
+                      🪑 Mesa:{' '}
+                      <strong style={{ color: '#c4b5fd' }}>
+                        {comandaDetalhes.mesa ? comandaDetalhes.mesa : 'Sem mesa (Balcão)'}
+                      </strong>
+                    </span>
+                    {!editandoMesa && (
+                      <button
+                        type="button"
+                        className="btn btn-xs"
+                        onClick={() => {
+                          setNovaMesaInput(comandaDetalhes.mesa || '');
+                          setEditandoMesa(true);
+                        }}
+                        disabled={busy}
+                        title="Alterar apenas a mesa mantendo o cliente intacto"
+                      >
+                        <Pencil size={12} /> Trocar Mesa
+                      </button>
+                    )}
+                  </div>
                   <span>
                     👤 Cliente: <strong style={{ color: '#f8fafc' }}>{comandaDetalhes.cliente}</strong>
                   </span>
-                  {!editandoMesa && (
-                    <button
-                      type="button"
-                      className="btn btn-xs"
-                      onClick={() => {
-                        setNovaMesaInput(comandaDetalhes.cliente);
-                        setEditandoMesa(true);
-                      }}
-                      disabled={busy}
-                      title="Trocar número da mesa ou nome do cliente nesta comanda"
-                    >
-                      <Pencil size={12} /> Trocar Mesa
-                    </button>
-                  )}
                 </div>
                 <div style={{ color: 'var(--text-muted)' }}>
                   🕒 {formatarDataHoraBr(comandaDetalhes.data_abertura)}
@@ -94,20 +104,36 @@ export function ComandaDetalhesModal({ cm }: { cm: ComandasState }) {
               {editandoMesa && (
                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                   <input
+                    list="listaMesasTroca"
                     className="field-input"
                     style={{ flex: 1, minWidth: 180 }}
-                    placeholder="Ex: Mesa 10 ou Mesa 10 - João"
+                    placeholder="Selecione ou digite a nova mesa (deixe vazio para Balcão)"
                     value={novaMesaInput}
                     onChange={(e) => setNovaMesaInput(e.target.value)}
                     disabled={busy}
                     autoFocus
                   />
+                  <datalist id="listaMesasTroca">
+                    {mesasUnidade.map((m) => {
+                      const ocupada = mapaMesasOcupadas.get(m.toLowerCase());
+                      const ehAtual = ocupada?.id === comandaDetalhes.id;
+                      return (
+                        <option key={m} value={m}>
+                          {ehAtual
+                            ? '📍 Mesa atual'
+                            : ocupada
+                              ? `🟡 Ocupada (${ocupada.cliente})`
+                              : '🟢 Livre'}
+                        </option>
+                      );
+                    })}
+                  </datalist>
                   <button
                     type="button"
                     className="btn btn-primary btn-xs"
-                    disabled={busy || !novaMesaInput.trim()}
+                    disabled={busy}
                     onClick={() => {
-                      void handleRenomearMesaComanda(comandaDetalhes, novaMesaInput).then((ok) => {
+                      void handleTrocarMesaComanda(comandaDetalhes, novaMesaInput).then((ok) => {
                         if (ok) setEditandoMesa(false);
                       });
                     }}

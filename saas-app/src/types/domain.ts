@@ -112,6 +112,7 @@ export interface Comanda {
   empresa_id: string;
   pedido: string;
   cliente: string;
+  mesa?: string;
   status: 'ABERTA' | 'PAGA' | 'CANCELADA';
   data_abertura: string;
   data_fechamento?: string;
