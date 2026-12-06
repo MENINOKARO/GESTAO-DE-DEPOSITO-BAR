@@ -8,7 +8,7 @@ import {
 import { detectarChatIdTelegram, obterInfoBotTelegram, testarTelegramEmpresa } from '../services/telegramService';
 import {
   acordarEvolutionServer, criarOuConectarInstanciaEvolution,
-  enviarTesteWhatsAppEvolution, registrarWebhookTelegramBotPedidos
+  enviarTesteWhatsAppEvolution, obterEstadoConexaoEvolution, registrarWebhookTelegramBotPedidos
 } from '../services/whatsappEvolutionService';
 import { conectarGoogleDriveOAuth, getGoogleClientId, saveGoogleClientId } from '../services/googleDriveMirrorService';
 import {
@@ -150,10 +150,51 @@ export function useConfigTab({
       if (!evoUrl && cfg.evolution_api_url) setEvoUrl(cfg.evolution_api_url);
       if (!evoApiKey && cfg.evolution_api_key) setEvoApiKey(cfg.evolution_api_key);
       if (urlFinal.trim()) {
-        void acordarEvolutionServer(urlFinal, keyFinal);
+        void acordarEvolutionServer(urlFinal, keyFinal).then((acordou) => {
+          if (acordou && keyFinal.trim() && evoInstance.trim()) {
+            void obterEstadoConexaoEvolution({
+              url: urlFinal,
+              instance: evoInstance.trim(),
+              apiKey: keyFinal
+            }).then((st) => {
+              if (st === 'open') setEvoConectado(true);
+            });
+          }
+        });
       }
     });
   }, [sessao]);
+
+  useEffect(() => {
+    if (!evoQrBase64 || !evoUrl.trim() || !evoInstance.trim() || !evoApiKey.trim()) return;
+    let cancelado = false;
+    let tentativas = 0;
+    const timer = setInterval(() => {
+      if (cancelado) return;
+      tentativas++;
+      if (tentativas > 30) {
+        clearInterval(timer);
+        return;
+      }
+      void obterEstadoConexaoEvolution({
+        url: evoUrl,
+        instance: evoInstance,
+        apiKey: evoApiKey
+      }).then((st) => {
+        if (cancelado) return;
+        if (st === 'open') {
+          clearInterval(timer);
+          setEvoConectado(true);
+          setEvoQrBase64('');
+          onNotify(`WhatsApp (${evoInstance.trim()}) conectado com sucesso!`, 'success');
+        }
+      });
+    }, 3000);
+    return () => {
+      cancelado = true;
+      clearInterval(timer);
+    };
+  }, [evoQrBase64, evoUrl, evoInstance, evoApiKey]);
 
   async function handleConectarWhatsAppEvolution() {
     localStorage.setItem(`gn360_evo_url_${emp.id}`, evoUrl.trim());
