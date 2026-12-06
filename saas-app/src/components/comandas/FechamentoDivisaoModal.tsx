@@ -388,10 +388,7 @@ export function FechamentoDivisaoModal({ cm }: { cm: ComandasState }) {
                 className="btn"
                 disabled={busy}
                 onClick={() => {
-                  const taxa10Efetiva =
-                    taxaServicoNum > 0
-                      ? taxaServicoNum
-                      : Number((saldoModalFechar * 0.1).toFixed(2));
+                  const taxa10Efetiva = cobrarTaxa10 ? taxaServicoNum : 0;
                   const descontoEfetivo = podeAplicarDescontoComanda ? descontoInfoComanda.descontoValor : 0;
                   const totalPrevia = Number(
                     Math.max(0, saldoModalFechar - descontoEfetivo + taxa10Efetiva).toFixed(2)
@@ -414,9 +411,9 @@ export function FechamentoDivisaoModal({ cm }: { cm: ComandasState }) {
                   );
                   onNotify(`Prévia da conta #${comandaFechar.pedido} enviada para impressão!`, 'info');
                 }}
-                title="Imprimir extrato de conferência com consumo e taxa de serviço (10%)"
+                title="Imprimir extrato de conferência com consumo (inclui 10% somente se marcado)"
               >
-                <Printer size={14} /> Imprimir Prévia da Conta (10%)
+                <Printer size={14} /> Imprimir Prévia da Conta{cobrarTaxa10 ? ' (+10%)' : ''}
               </button>
 
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginLeft: 'auto' }}>
