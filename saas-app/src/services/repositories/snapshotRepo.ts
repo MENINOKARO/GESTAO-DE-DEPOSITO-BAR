@@ -563,6 +563,25 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
       validadesMap = lerJsonLocalStorage<Record<string, string>>(`gn360_validades_${empId}`, {});
     }
 
+    let disponibilidadeMap: Record<string, Produto['disponibilidade']> = {};
+    try {
+      const rawDisp = cfgMap[`PRODUTOS_DISPONIBILIDADE_${empId.toUpperCase()}`];
+      if (rawDisp) {
+        disponibilidadeMap = JSON.parse(rawDisp) as Record<string, Produto['disponibilidade']>;
+      } else {
+        disponibilidadeMap = lerJsonLocalStorage<Record<string, Produto['disponibilidade']>>(
+          `gn360_produtos_disp_${empId}`,
+          {}
+        );
+      }
+    } catch (err) {
+      registrarErroOperacional('dataRepository.obterSnapshotUnidade.disponibilidade', err, { empresaId: empId }, 'aviso');
+      disponibilidadeMap = lerJsonLocalStorage<Record<string, Produto['disponibilidade']>>(
+        `gn360_produtos_disp_${empId}`,
+        {}
+      );
+    }
+
     let contatosUsrMap: Record<string, { telegram_chat_id?: string; whatsapp_id?: string }> = {};
     try {
       const rawUsr = cfgMap[`USUARIOS_CONTATOS_${empId.toUpperCase()}`];
@@ -589,7 +608,8 @@ export async function obterSnapshotUnidade(sessao: SessaoAtiva): Promise<PainelS
 
     const produtosMesclados = ((prodRes.data || []) as Produto[]).map((p) => ({
       ...p,
-      data_validade: validadesMap[p.id] || p.data_validade || ''
+      data_validade: validadesMap[p.id] || p.data_validade || '',
+      disponibilidade: disponibilidadeMap[p.id] || p.disponibilidade
     }));
     const tinhaIdGenerico = produtosMesclados.some((p) => !/^PRD-\d{4,}$/i.test(String(p.id || '').trim()));
     const produtosHigienizados = await higienizarIdsProdutosGenericos(client, empId, produtosMesclados);

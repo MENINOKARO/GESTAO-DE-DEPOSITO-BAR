@@ -91,13 +91,40 @@ export async function obterProdutosSnapshotParcial(sessao: SessaoAtiva): Promise
   const client = getTenantSupabaseClient(sessao);
   if (!client) return null;
   const empId = sessao.unidadeAtivaId;
-  const { data, error } = await client
-    .from('produtos')
-    .select('id,empresa_id,nome,categoria,marca,volume,preco_venda,estoque_minimo,custo_medio,margem_pct,preco_sugerido,estoque_atual,ativo')
-    .eq('empresa_id', empId)
-    .order('nome');
-  if (error || !data) return null;
-  return data as Produto[];
+  const empUpper = empId.toUpperCase();
+  const [prodRes, cfgRes] = await Promise.all([
+    client
+      .from('produtos')
+      .select('id,empresa_id,nome,categoria,marca,volume,preco_venda,estoque_minimo,custo_medio,margem_pct,preco_sugerido,estoque_atual,ativo')
+      .eq('empresa_id', empId)
+      .order('nome'),
+    client
+      .from('config')
+      .select('chave,valor')
+      .in('chave', [`PRODUTOS_VALIDADE_${empUpper}`, `PRODUTOS_DISPONIBILIDADE_${empUpper}`])
+  ]);
+  if (prodRes.error || !prodRes.data) return null;
+
+  let validadesMap: Record<string, string> = {};
+  let dispMap: Record<string, Produto['disponibilidade']> = {};
+  for (const row of (cfgRes.data || []) as Array<{ chave?: string; valor?: string }>) {
+    const k = String(row.chave || '').toUpperCase();
+    try {
+      if (k === `PRODUTOS_VALIDADE_${empUpper}` && row.valor) {
+        validadesMap = JSON.parse(row.valor) as Record<string, string>;
+      } else if (k === `PRODUTOS_DISPONIBILIDADE_${empUpper}` && row.valor) {
+        dispMap = JSON.parse(row.valor) as Record<string, Produto['disponibilidade']>;
+      }
+    } catch (err) {
+      console.warn('[snapshotParcialRepo] Falha ao ler config auxiliar de produtos:', err);
+    }
+  }
+
+  return (prodRes.data as Produto[]).map((p) => ({
+    ...p,
+    data_validade: validadesMap[p.id] || p.data_validade || '',
+    disponibilidade: dispMap[p.id] || p.disponibilidade
+  }));
 }
 
 

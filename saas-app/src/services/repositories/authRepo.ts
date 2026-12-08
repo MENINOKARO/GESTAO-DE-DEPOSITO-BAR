@@ -269,12 +269,6 @@ export async function concluirSetupBoasVindas(payload: {
       if (!res.ok || !res.token || !res.usuario || !res.empresa) {
         return { ok: false, msg: res.msg || 'Erro no cadastro inicial.' };
       }
-      await client
-        .rpc('definir_senha_usuario', {
-          p_usuario_id: res.usuario.id,
-          p_nova_senha: payload.senhaDono.trim()
-        })
-        .then(undefined, (err) => registrarErroOperacional('dataRepository.definirSenhaUsuarioRpc', err, undefined, 'critico'));
       const sessao: SessaoAtiva = {
         token: res.token,
         usuario: res.usuario,
@@ -284,6 +278,13 @@ export async function concluirSetupBoasVindas(payload: {
         modoBanco: 'SUPABASE'
       };
       setSupabaseTenantHeaders(sessao.token, sessao.unidadeAtivaId);
+      const authClient = getSupabaseClient() || client;
+      await authClient
+        .rpc('definir_senha_usuario', {
+          p_usuario_id: res.usuario.id,
+          p_nova_senha: payload.senhaDono.trim()
+        })
+        .then(undefined, (err) => registrarErroOperacional('dataRepository.definirSenhaUsuarioRpc', err, undefined, 'critico'));
       salvarSessaoLocal(sessao, true);
       return { ok: true, sessao };
     }
@@ -469,9 +470,9 @@ export async function solicitarRecuperacaoSenha(
       try {
         const { data: emailRes } = await client.functions.invoke('enviar-email', {
           body: {
-            to: info.email,
-            subject: 'Código de Recuperação — MK Gestão de Negócios 360°',
-            html: `<div style="font-family:Arial,sans-serif;padding:16px"><h2>MK Gestão de Negócios 360°</h2><p>Olá <strong>${info.username}</strong>,</p><p>Seu código para redefinir a senha é:</p><p style="font-size:28px;font-weight:bold;letter-spacing:4px;color:#3b82f6">${codigo}</p><p>Válido por 10 minutos.</p></div>`
+            tipo: 'RECUPERACAO_SENHA',
+            identificador: ident,
+            codigo
           }
         });
         if ((emailRes as { ok?: boolean } | null)?.ok) enviouEmail = true;

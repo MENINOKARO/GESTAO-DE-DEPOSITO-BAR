@@ -292,7 +292,8 @@ export function ConfigIntegracoesBotDrive({ cfg }: { cfg: ConfigTabState }) {
                         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                         body: JSON.stringify({
                           action: 'LIBERAR_ACESSO_PAINEL',
-                          empresa_id: emp.id
+                          empresa_id: emp.id,
+                          session_token: cfg.sessao.token
                         })
                       }).catch(() => null);
                     }

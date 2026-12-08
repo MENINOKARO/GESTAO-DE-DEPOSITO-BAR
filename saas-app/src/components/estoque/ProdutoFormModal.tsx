@@ -10,6 +10,7 @@ import {
   MARGENS_RAPIDAS
 } from '../../hooks/useEstoque';
 import type { EstoqueState } from '../../hooks/useEstoque';
+import { ProdutoDisponibilidadeField } from './ProdutoDisponibilidadeField';
 
 export function ProdutoFormModal({ e }: { e: EstoqueState }) {
   const {
@@ -37,6 +38,10 @@ export function ProdutoFormModal({ e }: { e: EstoqueState }) {
     setEstoqueMinimo,
     dataValidade,
     setDataValidade,
+    ativoProduto,
+    setAtivoProduto,
+    disponibilidade,
+    setDisponibilidade,
     deltaAjusteModal,
     setDeltaAjusteModal,
     salvando,
@@ -249,6 +254,14 @@ export function ProdutoFormModal({ e }: { e: EstoqueState }) {
                   />
                 </div>
               </div>
+
+              <ProdutoDisponibilidadeField
+                ativo={ativoProduto}
+                onAtivoChange={setAtivoProduto}
+                disponibilidade={disponibilidade}
+                onDisponibilidadeChange={setDisponibilidade}
+                disabled={!podeEditar}
+              />
 
               {modoNovo ? (
                 <div>

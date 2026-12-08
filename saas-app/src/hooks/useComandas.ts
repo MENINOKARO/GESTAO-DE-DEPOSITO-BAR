@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { isProdutoDisponivelHoje } from '../utils/produtoDisponibilidade';
 import type { Cliente, Comanda, ComandaItem, Empresa, FormaPagamento, MovimentoCaixa, Produto, SessaoAtiva } from '../types/domain';
 import {
   abrirComanda, adicionarItemComanda, arquivarComandasQuitadasOuVazias,
@@ -99,12 +100,14 @@ export function useComandas({
   const qtdQuitadasOuVazias = abertas.filter((c) => c.saldo <= 0.009 || c.total <= 0).length;
 
   const produtosOrdenados = useMemo(() => {
-    return [...produtos].sort((a, b) => {
-      const hasA = (Number(a.estoque_atual) || 0) > 0 ? 1 : 0;
-      const hasB = (Number(b.estoque_atual) || 0) > 0 ? 1 : 0;
-      if (hasA !== hasB) return hasB - hasA;
-      return a.nome.localeCompare(b.nome, 'pt-BR');
-    });
+    return produtos
+      .filter((p) => isProdutoDisponivelHoje(p))
+      .sort((a, b) => {
+        const hasA = (Number(a.estoque_atual) || 0) > 0 ? 1 : 0;
+        const hasB = (Number(b.estoque_atual) || 0) > 0 ? 1 : 0;
+        if (hasA !== hasB) return hasB - hasA;
+        return a.nome.localeCompare(b.nome, 'pt-BR');
+      });
   }, [produtos]);
 
   const comandaDetalhes = comandaDetalhesId

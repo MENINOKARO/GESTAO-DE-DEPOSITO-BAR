@@ -11,6 +11,7 @@ import {
   formatarMoeda
 } from '../../utils/formatters';
 import type { EstoqueState } from '../../hooks/useEstoque';
+import { CompraConversaoBox } from './CompraConversaoBox';
 
 export function EntradaNotaFiscalModal({ e }: { e: EstoqueState }) {
   const {
@@ -28,9 +29,15 @@ export function EntradaNotaFiscalModal({ e }: { e: EstoqueState }) {
     setCompraObs,
     compraProdId,
     compraQtd,
-    setCompraQtd,
+    handleCompraQtdChange,
     compraCustoUnit,
     setCompraCustoUnit,
+    compraUsarConversao,
+    setCompraUsarConversao,
+    compraFatorRendimento,
+    handleCompraFatorRendimentoChange,
+    compraRendimentoTotal,
+    handleCompraRendimentoTotalChange,
     compraItens,
     setCompraItens,
     salvandoCompra,
@@ -264,18 +271,18 @@ export function EntradaNotaFiscalModal({ e }: { e: EstoqueState }) {
                     </select>
                   </div>
                   <div>
-                    <label className="field-label">Qtd</label>
+                    <label className="field-label">{compraUsarConversao ? 'Qtd Comprada' : 'Qtd'}</label>
                     <input
                       type="text"
                       inputMode="decimal"
                       className="field-input"
                       placeholder="0"
                       value={compraQtd}
-                      onChange={(e) => setCompraQtd(e.target.value.replace(/[^0-9.,]/g, ''))}
+                      onChange={(e) => handleCompraQtdChange(e.target.value.replace(/[^0-9.,]/g, ''))}
                     />
                   </div>
                   <div>
-                    <label className="field-label">Custo Unit. (R$)</label>
+                    <label className="field-label">{compraUsarConversao ? 'Custo Compra (R$)' : 'Custo Unit. (R$)'}</label>
                     <input
                       type="text"
                       inputMode="decimal"
@@ -295,6 +302,17 @@ export function EntradaNotaFiscalModal({ e }: { e: EstoqueState }) {
                   </button>
                 </div>
 
+                <CompraConversaoBox
+                  usarConversao={compraUsarConversao}
+                  onUsarConversaoChange={setCompraUsarConversao}
+                  compraQtd={compraQtd}
+                  compraCustoUnit={compraCustoUnit}
+                  fatorRendimento={compraFatorRendimento}
+                  onFatorRendimentoChange={handleCompraFatorRendimentoChange}
+                  rendimentoTotal={compraRendimentoTotal}
+                  onRendimentoTotalChange={handleCompraRendimentoTotalChange}
+                />
+
                 {compraItens.length > 0 && (
                   <div className="table-wrap" style={{ marginTop: 12 }}>
                     <table className="data-table">
@@ -310,7 +328,12 @@ export function EntradaNotaFiscalModal({ e }: { e: EstoqueState }) {
                       <tbody>
                         {compraItens.map((it) => (
                           <tr key={it.produto.id}>
-                            <td><strong>{it.produto.nome}</strong></td>
+                            <td>
+                              <strong>{it.produto.nome}</strong>
+                              {it.resumoConversao && (
+                                <div style={{ fontSize: 11, color: '#38bdf8' }}>{it.resumoConversao}</div>
+                              )}
+                            </td>
                             <td>{it.quantidade} un</td>
                             <td>{formatarMoeda(it.custoUnitario)}</td>
                             <td style={{ color: '#34d399', fontWeight: 700 }}>

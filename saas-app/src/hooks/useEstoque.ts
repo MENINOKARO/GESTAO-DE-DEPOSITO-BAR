@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import type { Compra, Produto, SessaoAtiva } from '../types/domain';
+import type { Compra, DisponibilidadeProduto, Produto, SessaoAtiva } from '../types/domain';
 import {
-  ajustarQuantidadeEstoque, analisarNotaFiscalViaAppsScript, extrairResumoCompra,
+  ajustarQuantidadeEstoque, alternarAtivoProduto, analisarNotaFiscalViaAppsScript, extrairResumoCompra,
   listarComprasSemNf, recalcularValoresEstoque, registrarCompraEstoque,
   salvarProduto, uploadNotaFiscalCompra
 } from '../services/dataRepository';
+import { isProdutoDisponivelHoje, normalizarDisponibilidadeProduto } from '../utils/produtoDisponibilidade';
+import { calcularConversaoCompra } from '../utils/compraConversao';
 
 export interface EstoqueTabProps {
   sessao: SessaoAtiva;
@@ -24,7 +26,7 @@ export function useEstoque({
   abrirCompraAoEntrar, onConsumirAbrirCompra, onNotify, onAtualizar
 }: EstoqueTabProps) {
   const [busca, setBusca] = useState('');
-  const [filtroEstoque, setFiltroEstoque] = useState<'TODOS' | 'CRITICO' | 'VALIDADE_PROXIMA' | 'VENCIDOS'>('TODOS');
+  const [filtroEstoque, setFiltroEstoque] = useState<'TODOS' | 'DISPONIVEIS_HOJE' | 'CRITICO' | 'VALIDADE_PROXIMA' | 'VENCIDOS'>('TODOS');
   const [modalAberto, setModalAberto] = useState(false);
   const [modoNovo, setModoNovo] = useState(false);
   const [editId, setEditId] = useState<string>('');
@@ -38,6 +40,8 @@ export function useEstoque({
   const [estoqueAtual, setEstoqueAtual] = useState('0');
   const [estoqueMinimo, setEstoqueMinimo] = useState('5');
   const [dataValidade, setDataValidade] = useState('');
+  const [ativoProduto, setAtivoProduto] = useState(true);
+  const [disponibilidade, setDisponibilidade] = useState<DisponibilidadeProduto>({ modo: 'SEMPRE' });
   const [deltaAjusteModal, setDeltaAjusteModal] = useState('0');
 
   const [salvando, setSalvando] = useState(false);
@@ -53,7 +57,12 @@ export function useEstoque({
   const [compraProdId, setCompraProdId] = useState('');
   const [compraQtd, setCompraQtd] = useState('1');
   const [compraCustoUnit, setCompraCustoUnit] = useState('');
-  const [compraItens, setCompraItens] = useState<Array<{ produto: Produto; quantidade: number; custoUnitario: number }>>([]);
+  const [compraUsarConversao, setCompraUsarConversao] = useState(false);
+  const [compraFatorRendimento, setCompraFatorRendimento] = useState('');
+  const [compraRendimentoTotal, setCompraRendimentoTotal] = useState('');
+  const [compraItens, setCompraItens] = useState<
+    Array<{ produto: Produto; quantidade: number; custoUnitario: number; resumoConversao?: string }>
+  >([]);
   const [salvandoCompra, setSalvandoCompra] = useState(false);
 
   // Anexo NF + OCR + Scanner QR/Código de Barras + Histórico
@@ -169,10 +178,12 @@ export function useEstoque({
   }
 
   const contagemFiltros = useMemo(() => {
+    let disponiveisHoje = 0;
     let critico = 0;
     let valProx = 0;
     let vencidos = 0;
     for (const p of produtos) {
+      if (isProdutoDisponivelHoje(p)) disponiveisHoje += 1;
       if (p.estoque_atual <= p.estoque_minimo) critico += 1;
       const d = diasParaValidade(p.data_validade);
       if (d !== null && p.estoque_atual > 0) {
@@ -180,7 +191,7 @@ export function useEstoque({
         else if (d <= 15) valProx += 1;
       }
     }
-    return { critico, valProx, vencidos };
+    return { disponiveisHoje, critico, valProx, vencidos };
   }, [produtos]);
 
   const filtradosOrdenados = useMemo(() => {
@@ -193,6 +204,7 @@ export function useEstoque({
           String(p.id).toLowerCase().includes(q);
         if (!matchTexto) return false;
       }
+      if (filtroEstoque === 'DISPONIVEIS_HOJE') return isProdutoDisponivelHoje(p);
       if (filtroEstoque === 'CRITICO') return p.estoque_atual <= p.estoque_minimo;
       if (filtroEstoque === 'VALIDADE_PROXIMA') {
         const d = diasParaValidade(p.data_validade);
@@ -283,6 +295,8 @@ export function useEstoque({
     setEstoqueAtual(String(p.estoque_atual));
     setEstoqueMinimo(String(p.estoque_minimo));
     setDataValidade(p.data_validade || '');
+    setAtivoProduto(p.ativo !== false);
+    setDisponibilidade(normalizarDisponibilidadeProduto(p.disponibilidade));
     setDeltaAjusteModal('0');
   }
 
@@ -303,6 +317,8 @@ export function useEstoque({
     setEstoqueAtual('0');
     setEstoqueMinimo('5');
     setDataValidade('');
+    setAtivoProduto(true);
+    setDisponibilidade({ modo: 'SEMPRE' });
     setDeltaAjusteModal('0');
     setModalAberto(true);
   }
@@ -311,6 +327,19 @@ export function useEstoque({
     setModoNovo(false);
     carregarProdutoNoModal(p);
     setModalAberto(true);
+  }
+
+  async function handleAlternarAtivoProduto(p: Produto) {
+    if (!podeEditar) return;
+    setSalvando(true);
+    try {
+      const novoAtivo = p.ativo === false;
+      const res = await alternarAtivoProduto(sessao, p.id, novoAtivo);
+      onNotify(res.msg, res.ok ? 'success' : 'error');
+      if (res.ok) await onAtualizar();
+    } finally {
+      setSalvando(false);
+    }
   }
 
   async function handleSalvar(e: FormEvent) {
@@ -328,7 +357,9 @@ export function useEstoque({
         custo_medio: parseFloat(custoMedio) || 0,
         estoque_atual: parseFloat(estoqueAtual) || 0,
         estoque_minimo: parseFloat(estoqueMinimo) || 0,
-        data_validade: dataValidade.trim()
+        data_validade: dataValidade.trim(),
+        ativo: ativoProduto,
+        disponibilidade
       });
       if (res.ok) {
         setModalAberto(false);
@@ -671,6 +702,9 @@ export function useEstoque({
     setCompraProdId(primeiroProd ? primeiroProd.id : '');
     setCompraQtd('');
     setCompraCustoUnit('');
+    setCompraUsarConversao(false);
+    setCompraFatorRendimento('');
+    setCompraRendimentoTotal('');
     setCompraItens([]);
     setNfArquivo(null);
     setConfirmarSemNf(false);
@@ -680,6 +714,39 @@ export function useEstoque({
 
   function handleSelecionarProdCompra(prodId: string) {
     setCompraProdId(prodId);
+  }
+
+  function handleCompraQtdChange(valor: string) {
+    setCompraQtd(valor);
+    if (compraUsarConversao) {
+      const qtd = parseFloat(valor.replace(',', '.')) || 0;
+      const fator = parseFloat(compraFatorRendimento.replace(',', '.')) || 0;
+      if (qtd > 0 && fator > 0) {
+        setCompraRendimentoTotal(String(Number((qtd * fator).toFixed(2))));
+      }
+    }
+  }
+
+  function handleCompraFatorRendimentoChange(valor: string) {
+    setCompraFatorRendimento(valor);
+    const qtd = parseFloat(compraQtd.replace(',', '.')) || 0;
+    const fator = parseFloat(valor.replace(',', '.')) || 0;
+    if (qtd > 0 && fator > 0) {
+      setCompraRendimentoTotal(String(Number((qtd * fator).toFixed(2))));
+    } else if (!valor.trim()) {
+      setCompraRendimentoTotal('');
+    }
+  }
+
+  function handleCompraRendimentoTotalChange(valor: string) {
+    setCompraRendimentoTotal(valor);
+    const qtd = parseFloat(compraQtd.replace(',', '.')) || 0;
+    const total = parseFloat(valor.replace(',', '.')) || 0;
+    if (qtd > 0 && total > 0) {
+      setCompraFatorRendimento(String(Number((total / qtd).toFixed(4))));
+    } else if (!valor.trim()) {
+      setCompraFatorRendimento('');
+    }
   }
 
   function handleAdicionarItemCompra() {
@@ -694,27 +761,61 @@ export function useEstoque({
       onNotify('Informe uma quantidade maior que zero e um custo unitário válido.', 'warning');
       return;
     }
+
+    let qtdFinal = qtd;
+    let custoFinal = custo;
+    let resumoConversao: string | undefined;
+
+    if (compraUsarConversao) {
+      const fator = parseFloat(compraFatorRendimento.replace(',', '.')) || 0;
+      const totalPorcoes = parseFloat(compraRendimentoTotal.replace(',', '.')) || 0;
+      const conv = calcularConversaoCompra({
+        quantidadeComprada: qtd,
+        fatorRendimento: fator,
+        rendimentoTotal: totalPorcoes > 0 ? totalPorcoes : undefined,
+        custoUnitarioCompra: custo
+      });
+      if (conv.quantidadeEstoqueFinal <= 0) {
+        onNotify('Informe o rendimento por unidade ou o total de porções para converter a entrada.', 'warning');
+        return;
+      }
+      qtdFinal = conv.quantidadeEstoqueFinal;
+      custoFinal = conv.custoUnitarioEstoque;
+      resumoConversao = conv.resumoConversao;
+    }
+
     setCompraItens((prev) => {
       const idx = prev.findIndex((x) => x.produto.id === prod.id);
       if (idx >= 0) {
         const next = [...prev];
-        next[idx] = { ...next[idx], quantidade: Number((next[idx].quantidade + qtd).toFixed(2)), custoUnitario: custo };
+        next[idx] = {
+          ...next[idx],
+          quantidade: Number((next[idx].quantidade + qtdFinal).toFixed(2)),
+          custoUnitario: custoFinal,
+          resumoConversao: resumoConversao || next[idx].resumoConversao
+        };
         return next;
       }
-      return [...prev, { produto: prod, quantidade: qtd, custoUnitario: custo }];
+      return [...prev, { produto: prod, quantidade: qtdFinal, custoUnitario: custoFinal, resumoConversao }];
     });
     setCompraQtd('');
     setCompraCustoUnit('');
+    setCompraFatorRendimento('');
+    setCompraRendimentoTotal('');
   }
 
   async function executarEnvioCompra() {
     setSalvandoCompra(true);
     try {
+      const notasConversao = compraItens
+        .filter((it) => Boolean(it.resumoConversao))
+        .map((it) => `${it.produto.nome}: ${it.resumoConversao}`);
+      const observacaoFinal = [compraObs.trim(), ...notasConversao].filter(Boolean).join(' | ');
       const res = await registrarCompraEstoque(sessao, {
         fornecedor: compraFornecedor,
         formaPagamento: compraFormaPgto,
         vencimento: compraVencimento,
-        observacao: compraObs,
+        observacao: observacaoFinal,
         itens: compraItens,
         nfArquivo,
         comprasSemNfAtuais: comprasSemNf.length
@@ -769,7 +870,7 @@ export function useEstoque({
   const novoSaldoPreview = Math.max(0, (parseFloat(estoqueAtual) || 0) + (parseFloat(deltaAjusteModal) || 0));
 
   return {
-    sessao, produtos, compras, podeEditar, onNotify, onAtualizar, isVendedor, busca, setBusca, filtroEstoque, setFiltroEstoque, modalAberto, setModalAberto, modoNovo, editId, nome, setNome, categoria, setCategoria, marca, setMarca, volume, setVolume, precoVenda, custoMedio, margemPct, estoqueAtual, setEstoqueAtual, estoqueMinimo, setEstoqueMinimo, dataValidade, setDataValidade, deltaAjusteModal, setDeltaAjusteModal, salvando, recalculando, modalCompraAberto, setModalCompraAberto, compraFornecedor, setCompraFornecedor, compraFormaPgto, setCompraFormaPgto, compraVencimento, setCompraVencimento, compraObs, setCompraObs, compraProdId, compraQtd, setCompraQtd, compraCustoUnit, setCompraCustoUnit, compraItens, setCompraItens, salvandoCompra, nfArquivo, setNfArquivo, analisandoNf, confirmarSemNf, setConfirmarSemNf, scannerAberto, cameraModo, scannerMsg, modalHistoricoCompras, setModalHistoricoCompras, modoVisualizacao, setModoVisualizacao, filtroHistNf, setFiltroHistNf, compraExpandidaId, setCompraExpandidaId, anexandoParaId, setAnexandoParaId, enviandoNfTardia, videoRef, fallbackFotoRef, inputNfTardiaRef, comprasSemNf, historicoComprasAgrupado, listaHistoricoExibida, categoriasExistentes, resumoEstoque, diasParaValidade, contagemFiltros, filtradosOrdenados, lucroUnitPreview, margemPreviewNum, compraIsPrazo, custoNum, handleCustoChange, handleVendaChange, handleMargemChange, aplicarMargemRapida, abrirModalNovoProduto, abrirModalGestaoProduto, handleSalvar, handleAplicarAjusteSaldoModal, handleRecalcularValores, fecharScannerCamera, handleSelecionarArquivoNf, abrirCameraParaFoto, capturarFotoDaCamera, abrirScannerQrOuBarras, handleAnexarNfTardiaChange, abrirModalCompra, handleSelecionarProdCompra, handleAdicionarItemCompra, executarEnvioCompra, carregarProdutoNoModal, handleConfirmarCompra, totalCompraModal, novoSaldoPreview
+    sessao, produtos, compras, podeEditar, onNotify, onAtualizar, isVendedor, busca, setBusca, filtroEstoque, setFiltroEstoque, modalAberto, setModalAberto, modoNovo, editId, nome, setNome, categoria, setCategoria, marca, setMarca, volume, setVolume, precoVenda, custoMedio, margemPct, estoqueAtual, setEstoqueAtual, estoqueMinimo, setEstoqueMinimo, dataValidade, setDataValidade, ativoProduto, setAtivoProduto, disponibilidade, setDisponibilidade, deltaAjusteModal, setDeltaAjusteModal, salvando, recalculando, modalCompraAberto, setModalCompraAberto, compraFornecedor, setCompraFornecedor, compraFormaPgto, setCompraFormaPgto, compraVencimento, setCompraVencimento, compraObs, setCompraObs, compraProdId, compraQtd, setCompraQtd, handleCompraQtdChange, compraCustoUnit, setCompraCustoUnit, compraUsarConversao, setCompraUsarConversao, compraFatorRendimento, handleCompraFatorRendimentoChange, compraRendimentoTotal, handleCompraRendimentoTotalChange, compraItens, setCompraItens, salvandoCompra, nfArquivo, setNfArquivo, analisandoNf, confirmarSemNf, setConfirmarSemNf, scannerAberto, cameraModo, scannerMsg, modalHistoricoCompras, setModalHistoricoCompras, modoVisualizacao, setModoVisualizacao, filtroHistNf, setFiltroHistNf, compraExpandidaId, setCompraExpandidaId, anexandoParaId, setAnexandoParaId, enviandoNfTardia, videoRef, fallbackFotoRef, inputNfTardiaRef, comprasSemNf, historicoComprasAgrupado, listaHistoricoExibida, categoriasExistentes, resumoEstoque, diasParaValidade, contagemFiltros, filtradosOrdenados, lucroUnitPreview, margemPreviewNum, compraIsPrazo, custoNum, handleCustoChange, handleVendaChange, handleMargemChange, aplicarMargemRapida, abrirModalNovoProduto, abrirModalGestaoProduto, handleAlternarAtivoProduto, handleSalvar, handleAplicarAjusteSaldoModal, handleRecalcularValores, fecharScannerCamera, handleSelecionarArquivoNf, abrirCameraParaFoto, capturarFotoDaCamera, abrirScannerQrOuBarras, handleAnexarNfTardiaChange, abrirModalCompra, handleSelecionarProdCompra, handleAdicionarItemCompra, executarEnvioCompra, carregarProdutoNoModal, handleConfirmarCompra, totalCompraModal, novoSaldoPreview
   };
 }
 export type EstoqueState = ReturnType<typeof useEstoque>;

@@ -2,6 +2,7 @@ import { useMemo, useState, type Ref } from 'react';
 import { Search } from 'lucide-react';
 import type { Produto } from '../../types/domain';
 import { formatarMoeda } from '../../utils/formatters';
+import { descreverDisponibilidadeProduto, isProdutoDisponivelHoje } from '../../utils/produtoDisponibilidade';
 
 interface CatalogoProdutosGridProps {
   titulo?: string;
@@ -35,6 +36,7 @@ export function CatalogoProdutosGrid({
 }: CatalogoProdutosGridProps) {
   const [buscaInterna, setBuscaInterna] = useState('');
   const [categoriaAtiva, setCategoriaAtiva] = useState('');
+  const [mostrarForaDoDia, setMostrarForaDoDia] = useState(false);
 
   const busca = buscaControlada !== undefined ? buscaControlada : buscaInterna;
   const atualizarBusca = (valor: string) => {
@@ -45,18 +47,25 @@ export function CatalogoProdutosGrid({
     }
   };
 
+  const produtosDisponiveisHoje = useMemo(
+    () => produtos.filter((p) => isProdutoDisponivelHoje(p)),
+    [produtos]
+  );
+  const ocultosForaDoDia = produtos.length - produtosDisponiveisHoje.length;
+  const baseProdutos = mostrarForaDoDia ? produtos : produtosDisponiveisHoje;
+
   const mapaCategorias = useMemo(() => {
     const counts: Record<string, number> = {};
-    produtos.forEach((p) => {
+    baseProdutos.forEach((p) => {
       const cat = p.categoria || 'Geral';
       counts[cat] = (counts[cat] || 0) + 1;
     });
     return Object.entries(counts).sort((a, b) => a[0].localeCompare(b[0], 'pt-BR'));
-  }, [produtos]);
+  }, [baseProdutos]);
 
   const produtosOrdenadosFiltrados = useMemo(() => {
     const q = busca.trim().toLowerCase();
-    const filtrados = produtos.filter((p) => {
+    const filtrados = baseProdutos.filter((p) => {
       const cat = p.categoria || 'Geral';
       if (categoriaAtiva && cat !== categoriaAtiva) return false;
       if (!q) return true;
@@ -75,7 +84,7 @@ export function CatalogoProdutosGrid({
       if (hasA !== hasB) return hasB - hasA;
       return a.nome.localeCompare(b.nome, 'pt-BR');
     });
-  }, [produtos, categoriaAtiva, busca]);
+  }, [baseProdutos, categoriaAtiva, busca]);
 
   return (
     <div className={className}>
@@ -116,8 +125,19 @@ export function CatalogoProdutosGrid({
           style={{ padding: '5px 11px', fontSize: 12 }}
           onClick={() => setCategoriaAtiva('')}
         >
-          Todos ({produtos.length})
+          Todos ({baseProdutos.length})
         </button>
+        {ocultosForaDoDia > 0 && (
+          <button
+            type="button"
+            className={`btn ${mostrarForaDoDia ? 'btn-warning' : ''}`}
+            style={{ padding: '5px 11px', fontSize: 12 }}
+            onClick={() => setMostrarForaDoDia((prev) => !prev)}
+            title="Exibir ou ocultar pratos pausados / fora do dia programado"
+          >
+            📅 {mostrarForaDoDia ? 'Ocultar fora do dia' : `Fora do dia (${ocultosForaDoDia})`}
+          </button>
+        )}
         {mapaCategorias.map(([cat, count]) => (
           <button
             key={cat}
@@ -147,11 +167,13 @@ export function CatalogoProdutosGrid({
             const estNum = Number(p.estoque_atual) || 0;
             const isEsgotado = estNum <= 0;
             const isCritico = !isEsgotado && estNum <= (Number(p.estoque_minimo) || 0);
+            const dispInfo = descreverDisponibilidadeProduto(p);
             return (
               <button
                 key={p.id}
                 type="button"
                 className={`prod-card ${isEsgotado && !permitirEstoqueNegativo ? 'esgotado' : ''}`}
+                style={!dispInfo.disponivelHoje ? { opacity: 0.72, borderStyle: 'dashed' } : undefined}
                 onClick={() => onAdicionarProduto(p)}
                 title={
                   isEsgotado && !permitirEstoqueNegativo
@@ -160,8 +182,15 @@ export function CatalogoProdutosGrid({
                 }
               >
                 <div>
-                  <div style={{ fontSize: 11, color: '#c4b5fd', fontWeight: 700 }}>
-                    {p.categoria || 'Geral'}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+                    <span style={{ fontSize: 11, color: '#c4b5fd', fontWeight: 700 }}>
+                      {p.categoria || 'Geral'}
+                    </span>
+                    {!dispInfo.disponivelHoje && (
+                      <span style={{ fontSize: 10, color: '#fbbf24', fontWeight: 700 }}>
+                        {dispInfo.textoCurto}
+                      </span>
+                    )}
                   </div>
                   <div style={{ fontWeight: 700, fontSize: 13.5, marginTop: 2, color: '#ffffff' }}>
                     {p.nome}

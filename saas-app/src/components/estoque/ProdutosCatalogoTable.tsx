@@ -9,6 +9,7 @@ import {
 import {
   formatarMoeda
 } from '../../utils/formatters';
+import { descreverDisponibilidadeProduto } from '../../utils/produtoDisponibilidade';
 import type { EstoqueState } from '../../hooks/useEstoque';
 
 export function ProdutosCatalogoTable({ e }: { e: EstoqueState }) {
@@ -32,6 +33,7 @@ export function ProdutosCatalogoTable({ e }: { e: EstoqueState }) {
     filtradosOrdenados,
     abrirModalNovoProduto,
     abrirModalGestaoProduto,
+    handleAlternarAtivoProduto,
     handleRecalcularValores,
     abrirModalCompra
   } = e;
@@ -145,6 +147,13 @@ export function ProdutosCatalogoTable({ e }: { e: EstoqueState }) {
             </button>
             <button
               type="button"
+              className={`btn btn-xs ${filtroEstoque === 'DISPONIVEIS_HOJE' ? 'btn-primary' : ''}`}
+              onClick={() => setFiltroEstoque('DISPONIVEIS_HOJE')}
+            >
+              📅 Hoje ({contagemFiltros.disponiveisHoje})
+            </button>
+            <button
+              type="button"
               className={`btn btn-xs ${filtroEstoque === 'CRITICO' ? 'btn-primary' : ''}`}
               onClick={() => setFiltroEstoque('CRITICO')}
             >
@@ -192,6 +201,7 @@ export function ProdutosCatalogoTable({ e }: { e: EstoqueState }) {
         {modoVisualizacao === 'cards' ? (
           <div className="estoque-cards-grid">
             {filtradosOrdenados.map((p) => {
+              const dispInfo = descreverDisponibilidadeProduto(p);
               const statusBadge =
                 p.estoque_atual <= 0 ? (
                   <span className="badge badge-danger">CRÍTICO</span>
@@ -204,25 +214,29 @@ export function ProdutosCatalogoTable({ e }: { e: EstoqueState }) {
                 <div
                   key={p.id}
                   className="estoque-item-card"
+                  style={p.ativo === false ? { opacity: 0.65 } : undefined}
                   onClick={() => abrirModalGestaoProduto(p)}
                   title={isVendedor ? 'Clique para consultar detalhes do produto' : 'Clique para gerenciar produto, margem e saldo'}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                     <code style={{ color: '#38bdf8', fontSize: 11.5 }}>{p.id}</code>
-                    {!isVendedor && (
-                      <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                        {(() => {
-                          const dVal = diasParaValidade(p.data_validade);
-                          if (dVal === null || dVal > 15 || p.estoque_atual <= 0) return null;
-                          return (
-                            <span className={`badge ${dVal <= 0 ? 'badge-danger' : 'badge-warn'}`}>
-                              {dVal <= 0 ? 'VENCIDO' : `VAL. ${dVal}d`}
-                            </span>
-                          );
-                        })()}
-                        {statusBadge}
-                      </div>
-                    )}
+                    <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                      {dispInfo.agendado && (
+                        <span className={`badge badge-${dispInfo.badgeTipo === 'neutral' ? 'ok' : dispInfo.badgeTipo}`}>
+                          {dispInfo.textoCurto}
+                        </span>
+                      )}
+                      {!isVendedor && (() => {
+                        const dVal = diasParaValidade(p.data_validade);
+                        if (dVal === null || dVal > 15 || p.estoque_atual <= 0) return null;
+                        return (
+                          <span className={`badge ${dVal <= 0 ? 'badge-danger' : 'badge-warn'}`}>
+                            {dVal <= 0 ? 'VENCIDO' : `VAL. ${dVal}d`}
+                          </span>
+                        );
+                      })()}
+                      {!isVendedor && statusBadge}
+                    </div>
                   </div>
 
                   <div>
@@ -254,17 +268,32 @@ export function ProdutosCatalogoTable({ e }: { e: EstoqueState }) {
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-xs"
-                    style={{ width: '100%', justifyContent: 'center', marginTop: 2 }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      abrirModalGestaoProduto(p);
-                    }}
-                  >
-                    <Pencil size={12} /> {podeEditar ? 'Ajustar Produto / Preço' : 'Ver Detalhes'}
-                  </button>
+                  <div style={{ display: 'flex', gap: 6, marginTop: 2 }}>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-xs"
+                      style={{ flex: 1, justifyContent: 'center' }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        abrirModalGestaoProduto(p);
+                      }}
+                    >
+                      <Pencil size={12} /> {podeEditar ? 'Ajustar' : 'Detalhes'}
+                    </button>
+                    {podeEditar && (
+                      <button
+                        type="button"
+                        className={`btn btn-xs ${p.ativo === false ? 'btn-success' : ''}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void handleAlternarAtivoProduto(p);
+                        }}
+                        title={p.ativo === false ? 'Reativar prato no cardápio' : 'Pausar prato no cardápio'}
+                      >
+                        {p.ativo === false ? 'Ativar' : 'Pausar'}
+                      </button>
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -287,6 +316,7 @@ export function ProdutosCatalogoTable({ e }: { e: EstoqueState }) {
             </thead>
             <tbody>
               {filtradosOrdenados.map((p) => {
+                const dispInfo = descreverDisponibilidadeProduto(p);
                 const statusBadge =
                   p.estoque_atual <= 0 ? (
                     <span className="badge badge-danger">CRÍTICO</span>
@@ -343,6 +373,11 @@ export function ProdutosCatalogoTable({ e }: { e: EstoqueState }) {
                     {!isVendedor && (
                       <td>
                         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', alignItems: 'center' }}>
+                          {dispInfo.agendado && (
+                            <span className={`badge badge-${dispInfo.badgeTipo === 'neutral' ? 'ok' : dispInfo.badgeTipo}`}>
+                              {dispInfo.textoCurto}
+                            </span>
+                          )}
                           {statusBadge}
                           {(() => {
                             const dVal = diasParaValidade(p.data_validade);
@@ -357,16 +392,30 @@ export function ProdutosCatalogoTable({ e }: { e: EstoqueState }) {
                       </td>
                     )}
                     <td>
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-xs"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          abrirModalGestaoProduto(p);
-                        }}
-                      >
-                        <Pencil size={12} /> {podeEditar ? 'Ajustar' : 'Ver'}
-                      </button>
+                      <div style={{ display: 'inline-flex', gap: 4 }}>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-xs"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            abrirModalGestaoProduto(p);
+                          }}
+                        >
+                          <Pencil size={12} /> {podeEditar ? 'Ajustar' : 'Ver'}
+                        </button>
+                        {podeEditar && (
+                          <button
+                            type="button"
+                            className={`btn btn-xs ${p.ativo === false ? 'btn-success' : ''}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleAlternarAtivoProduto(p);
+                            }}
+                          >
+                            {p.ativo === false ? 'Ativar' : 'Pausar'}
+                          </button>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 );

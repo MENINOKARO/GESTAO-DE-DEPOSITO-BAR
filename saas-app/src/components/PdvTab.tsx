@@ -359,7 +359,7 @@ export function PdvTab({
     <div className="pdv-layout">
       {/* CATÁLOGO DE PRODUTOS */}
       <CatalogoProdutosGrid
-        titulo="⚡ Catálogo & PDV Balcão"
+        titulo="⚡ Catálogo"
         produtos={produtos}
         permitirEstoqueNegativo={permitirEstoqueNegativo}
         onAdicionarProduto={adicionarAoCarrinho}

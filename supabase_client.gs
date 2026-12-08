@@ -3682,21 +3682,70 @@ function uploadNotaFiscalWebApp(payload) {
   }
 }
 
+function validarSessaoWebAppSupabase_(sessionToken, empresaId) {
+  const token = String(sessionToken || '').trim();
+  const empId = String(empresaId || '').trim();
+  if (!token || !empId) return { ok: false, msg: 'session_token e empresa_id são obrigatórios.' };
+
+  const supaUrl = String(obterSupabaseUrl() || SUPABASE_CONFIG.URL || '').replace(/\/+$/, '');
+  const supaKey = String(obterSupabaseKey() || SUPABASE_CONFIG.KEY || '').trim();
+  if (!supaUrl || !supaKey) return { ok: false, msg: 'Credenciais do Supabase não configuradas no Apps Script.' };
+
+  try {
+    const resp = UrlFetchApp.fetch(supaUrl + '/rest/v1/rpc/validar_sessao_ativa', {
+      method: 'post',
+      contentType: 'application/json',
+      headers: {
+        apikey: supaKey,
+        Authorization: 'Bearer ' + supaKey,
+        'x-session-token': token,
+        'x-empresa-id': empId
+      },
+      payload: JSON.stringify({ p_token: token }),
+      muteHttpExceptions: true
+    });
+    if (resp.getResponseCode() < 200 || resp.getResponseCode() >= 300) {
+      return { ok: false, msg: 'Falha ao validar sessão no Supabase.' };
+    }
+    const data = JSON.parse(resp.getContentText() || '{}');
+    if (!data || !data.ok || !data.valida) {
+      return { ok: false, msg: 'Sessão inválida ou expirada.' };
+    }
+    const perfil = String(data.perfil || '').toUpperCase();
+    const sessEmpId = String(data.empresa_id || '').trim();
+    if (perfil !== 'ADMIN' && sessEmpId && sessEmpId !== empId) {
+      return { ok: false, msg: 'Sessão não pertence à empresa informada.' };
+    }
+    return { ok: true, perfil: perfil, empresa_id: sessEmpId };
+  } catch (err) {
+    return { ok: false, msg: 'Erro ao validar sessão: ' + err.message };
+  }
+}
+
 function processarAcaoSyncWebApp(payload) {
   try {
     const acao = String((payload && payload.action) || 'PING').toUpperCase().trim();
     const empReq = String((payload && payload.empresa_id) || '').trim();
     const empAtual = obterEmpresaId();
+    const sessToken = String((payload && payload.session_token) || '').trim();
 
-    if (payload && payload.supabase_url && payload.supabase_key) {
-      if (!obterSupabaseUrl() || !obterSupabaseKey()) {
-        configurarCredenciaisSupabaseSeguras(payload.supabase_url, payload.supabase_key);
+    if (acao !== 'PING') {
+      const authCheck = validarSessaoWebAppSupabase_(sessToken, empReq);
+      if (!authCheck.ok) {
+        return ContentService.createTextOutput(
+          JSON.stringify({ ok: false, msg: 'Não autorizado: ' + authCheck.msg })
+        ).setMimeType(ContentService.MimeType.JSON);
       }
-    }
-    if (payload && payload.session_token) {
+      if (payload && payload.supabase_url && payload.supabase_key) {
+        if (!obterSupabaseUrl() || !obterSupabaseKey()) {
+          configurarCredenciaisSupabaseSeguras(payload.supabase_url, payload.supabase_key);
+        }
+      }
       try {
-        PropertiesService.getScriptProperties().setProperty('SUPABASE_SESSION_TOKEN', String(payload.session_token).trim());
-      } catch (eSt) {}
+        PropertiesService.getScriptProperties().setProperty('SUPABASE_SESSION_TOKEN', sessToken);
+      } catch (eSt) {
+        Logger.log('Aviso ao gravar SUPABASE_SESSION_TOKEN: ' + eSt);
+      }
     }
 
     if (empReq && empAtual && empReq !== empAtual && acao !== 'CRIAR_PLANILHA_EMPRESA' && acao !== 'PING') {
@@ -3763,7 +3812,7 @@ function processarAcaoSyncWebApp(payload) {
 function obterOuCriarPastaRaizDrive_(nomePasta) {
   const it = DriveApp.getFoldersByName(nomePasta);
   const pasta = it.hasNext() ? it.next() : DriveApp.createFolder(nomePasta);
-  pasta.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  pasta.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
   return pasta;
 }
 
@@ -3798,7 +3847,7 @@ function criarPlanilhaEmpresaWebApp(payload) {
     ss = SpreadsheetApp.create(nomePasta);
     const arq = DriveApp.getFileById(ss.getId());
     arq.moveTo(pasta);
-    arq.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.EDIT);
+    arq.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
   }
 
   // Vincula drive_folder_id e planilha_espelho_id no Supabase com os headers corretos de RLS

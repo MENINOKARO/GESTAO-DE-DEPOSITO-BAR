@@ -1,8 +1,10 @@
 import type {
   Compra,
+  DisponibilidadeProduto,
   Produto,
   SessaoAtiva
 } from '../../types/domain';
+import { normalizarDisponibilidadeProduto } from '../../utils/produtoDisponibilidade';
 import {
   formatarMoeda,
   formatarPadraoEscrita,
@@ -49,10 +51,13 @@ export async function salvarProduto(
     margem_pct: margem,
     preco_sugerido: venda,
     estoque_atual: Number(dados.estoque_atual) || 0,
-    ativo: true
+    ativo: dados.ativo !== undefined ? Boolean(dados.ativo) : true
   };
 
   const dataValidade = String(dados.data_validade || '').trim();
+  const dispNormalizada = dados.disponibilidade
+    ? normalizarDisponibilidadeProduto(dados.disponibilidade)
+    : undefined;
   if (clientProd) {
     const { error } = await clientProd.from('produtos').upsert(registro, { onConflict: 'id' });
     if (error) return { ok: false, msg: error.message };
@@ -70,6 +75,26 @@ export async function salvarProduto(
       registrarErroOperacional('dataRepository.salvarProduto', err, undefined, 'aviso');
       // non-blocking
     }
+    if (dispNormalizada !== undefined) {
+      try {
+        const keyDisp = `PRODUTOS_DISPONIBILIDADE_${empId.toUpperCase()}`;
+        const localKeyDisp = `gn360_produtos_disp_${empId}`;
+        const mapaDisp = await lerChaveConfigSaas<Record<string, DisponibilidadeProduto>>(
+          clientProd,
+          keyDisp,
+          localKeyDisp,
+          {}
+        );
+        if (dispNormalizada.modo !== 'SEMPRE') {
+          mapaDisp[registro.id] = dispNormalizada;
+        } else {
+          delete mapaDisp[registro.id];
+        }
+        await gravarChaveConfigSaas(clientProd, keyDisp, localKeyDisp, mapaDisp);
+      } catch (err) {
+        registrarErroOperacional('dataRepository.salvarProduto.disponibilidade', err, { empresaId: empId }, 'aviso');
+      }
+    }
     await clientProd.from('auditoria_logs').insert({
       id: gerarId('LOG'),
       empresa_id: empId,
@@ -82,13 +107,17 @@ export async function salvarProduto(
     return { ok: true, msg: `Produto "${registro.nome}" salvo com sucesso!` };
   }
 
-  const registroComValidade: Produto = { ...registro, data_validade: dataValidade };
+  const registroCompleto: Produto = {
+    ...registro,
+    data_validade: dataValidade,
+    disponibilidade: dispNormalizada && dispNormalizada.modo !== 'SEMPRE' ? dispNormalizada : undefined
+  };
   const db = loadLocalDb();
   const idx = db.produtos.findIndex((p) => p.id === registro.id && p.empresa_id === empId);
   if (idx >= 0) {
-    db.produtos[idx] = registroComValidade;
+    db.produtos[idx] = registroCompleto;
   } else {
-    db.produtos.unshift(registroComValidade);
+    db.produtos.unshift(registroCompleto);
   }
   appendLocalLog(
     db,
@@ -99,6 +128,42 @@ export async function salvarProduto(
   );
   saveLocalDb(db);
   return { ok: true, msg: `Produto "${registro.nome}" salvo com sucesso!` };
+}
+
+export async function alternarAtivoProduto(
+  sessao: SessaoAtiva,
+  produtoId: string,
+  ativo: boolean
+): Promise<{ ok: boolean; msg: string }> {
+  const empId = sessao.unidadeAtivaId;
+  const client = getTenantSupabaseClient(sessao);
+  if (client) {
+    const { error } = await client
+      .from('produtos')
+      .update({ ativo, updated_at: new Date().toISOString() })
+      .eq('id', produtoId)
+      .eq('empresa_id', empId);
+    if (error) return { ok: false, msg: error.message };
+    notificarPlanilhaPosMutacao(sessao);
+    return { ok: true, msg: ativo ? 'Produto reativado para venda!' : 'Produto pausado no cardápio.' };
+  }
+
+  const db = loadLocalDb();
+  const prod = db.produtos.find((p) => p.id === produtoId && p.empresa_id === empId);
+  if (!prod) return { ok: false, msg: 'Produto não encontrado.' };
+  prod.ativo = ativo;
+  appendLocalLog(
+    db,
+    empId,
+    sessao.usuario.username,
+    ativo ? 'PRODUTO_REATIVADO' : 'PRODUTO_PAUSADO',
+    prod.nome
+  );
+  saveLocalDb(db);
+  return {
+    ok: true,
+    msg: ativo ? `"${prod.nome}" reativado para venda!` : `"${prod.nome}" pausado no cardápio.`
+  };
 }
 
 

@@ -348,7 +348,7 @@ export async function higienizarIdsProdutosGenericos(
     for (const [antigoId, novoId] of mapaId.entries()) {
       const alvo = produtos.find((p) => p.id === antigoId);
       if (!alvo) continue;
-      const { data_validade: _dv, ...rowSemValidade } = alvo;
+      const { data_validade: _dv, disponibilidade: _disp, ...rowSemValidade } = alvo;
       const { error: insErr } = await client
         .from('produtos')
         .upsert({ ...rowSemValidade, id: novoId }, { onConflict: 'id' });

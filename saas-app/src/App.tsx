@@ -563,7 +563,7 @@ export function App() {
     statusSync.drivePastaUrl;
 
   const titulosAbas: Record<AbaAtiva, string> = {
-    pdv: '⚡ PDV Balcão & Catálogo',
+    pdv: '⚡ PDV Balcão',
     comandas: '🧾 Comandas Balcão',
     delivery: '🛵 Módulo Delivery',
     monitor: '🖥️ Monitor Preparo',
@@ -604,7 +604,8 @@ export function App() {
               headers: { 'Content-Type': 'text/plain;charset=utf-8' },
               body: JSON.stringify({
                 action: 'LIBERAR_ACESSO_PAINEL',
-                empresa_id: sessao.unidadeAtivaId
+                empresa_id: sessao.unidadeAtivaId,
+                session_token: sessao.token
               })
             }).catch((err) => registrarErroOperacional('App.liberarAcessoPainelWebhook', err, { empresaId: sessao.unidadeAtivaId }, 'aviso'));
           }
@@ -820,16 +821,58 @@ export function App() {
       >
         <main className="saas-main">
           {!isModoMonitorExclusivo && (!isAdmin || modoSuporteAdmin) && !mostrarMenuModulos && (
-            <div className="page-title-bar no-print">
-              <h2>{titulosAbas[abaAtiva]}</h2>
-              <button
-                type="button"
-                className="btn btn-sm btn-primary"
-                onClick={() => setMostrarMenuModulos(true)}
+            abaAtiva === 'pdv' ? (
+              <div
+                className="no-print"
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
+                  gap: 12,
+                  marginBottom: 14
+                }}
               >
-                ← Voltar aos Módulos
-              </button>
-            </div>
+                <div className="page-title-bar" style={{ marginBottom: 0 }}>
+                  <h2>{titulosAbas.pdv}</h2>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={() => setMostrarMenuModulos(true)}
+                  >
+                    ← Voltar aos Módulos
+                  </button>
+                </div>
+                <div className="page-title-bar" style={{ marginBottom: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <ClipboardList size={18} color="#d97706" />
+                    <span style={{ fontWeight: 700, fontSize: 15 }}>Comandas Balcão</span>
+                    {comandasAbertasCount > 0 && (
+                      <span className="nav-badge yellow">{comandasAbertasCount}</span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-primary"
+                    onClick={() => {
+                      setAbaAtiva('comandas');
+                      setMostrarMenuModulos(false);
+                    }}
+                  >
+                    Ir para Comandas
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="page-title-bar no-print">
+                <h2>{titulosAbas[abaAtiva]}</h2>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary"
+                  onClick={() => setMostrarMenuModulos(true)}
+                >
+                  ← Voltar aos Módulos
+                </button>
+              </div>
+            )
           )}
           {abaAtiva === 'master' && isAdmin ? (
             <Suspense fallback={<div className="panel-card" style={{ padding: 24, textAlign: 'center', color: '#94a3b8' }}>Carregando Painel Master...</div>}>

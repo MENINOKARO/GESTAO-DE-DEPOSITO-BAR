@@ -13,6 +13,41 @@ function jsonResponse(payload: unknown, status = 200): Response {
   });
 }
 
+interface DisponibilidadeBot {
+  modo?: 'SEMPRE' | 'DIAS_SEMANA' | 'ALTERNADO';
+  diasSemana?: number[];
+  dataInicio?: string;
+  intervaloDias?: number;
+}
+
+function isDisponivelHojeSaoPaulo(disp?: DisponibilidadeBot): boolean {
+  if (!disp || disp.modo === 'SEMPRE') return true;
+  const hojeYmd = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Sao_Paulo',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(new Date());
+  const parts = hojeYmd.split('-').map(Number);
+  if (parts.length !== 3) return true;
+  const hojeUtc = Date.UTC(parts[0], parts[1] - 1, parts[2]);
+  if (disp.modo === 'DIAS_SEMANA') {
+    const dias = Array.isArray(disp.diasSemana) ? disp.diasSemana : [];
+    if (dias.length === 0) return false;
+    const diaSemana = new Date(hojeUtc).getUTCDay();
+    return dias.includes(diaSemana);
+  }
+  if (disp.modo === 'ALTERNADO') {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(disp.dataInicio || '').trim());
+    if (!m) return true;
+    const inicioUtc = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    const intervalo = Math.max(2, Math.floor(Number(disp.intervaloDias) || 2));
+    const diff = Math.round((hojeUtc - inicioUtc) / 86400000);
+    return diff >= 0 && diff % intervalo === 0;
+  }
+  return true;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -52,10 +87,11 @@ Deno.serve(async (req: Request) => {
     const admin = createClient(supabaseUrl, serviceRoleKey);
     const [{ data: empresa }, { data: produtos }, { data: cfgRows }, { data: usuariosRows }] = await Promise.all([
       admin.from('empresas').select('*').eq('id', empresaId).maybeSingle(),
-      admin.from('produtos').select('id,nome,preco_venda,estoque_atual').eq('empresa_id', empresaId).order('nome'),
+      admin.from('produtos').select('id,nome,preco_venda,estoque_atual,ativo').eq('empresa_id', empresaId).order('nome'),
       admin.from('config').select('chave,valor').in('chave', [
         `BOT_STATE_${empresaId}_${entrada.chatId}`, `EVO_CFG_${empresaId}`,
-        `PRODUTOS_VALIDADE_${empresaId.toUpperCase()}`, `USUARIOS_CONTATOS_${empresaId.toUpperCase()}`,
+        `PRODUTOS_VALIDADE_${empresaId.toUpperCase()}`, `PRODUTOS_DISPONIBILIDADE_${empresaId.toUpperCase()}`,
+        `USUARIOS_CONTATOS_${empresaId.toUpperCase()}`,
         `EMPRESA_LOGO_${empresaId.toUpperCase()}`, `TAXA_DELIVERY_PADRAO_${empresaId.toUpperCase()}`,
         `DELIVERY_PIX_COMPROVANTES_${empresaId.toUpperCase()}`, `AVALIACOES_ATENDIMENTO_${empresaId.toUpperCase()}`,
         'LOGO_EMPRESA', 'TAXA_DELIVERY_PADRAO', 'SAAS_MASTER_CONFIG', 'WEBAPP_URL'
@@ -92,12 +128,14 @@ Deno.serve(async (req: Request) => {
     }
 
     let validadesMap: Record<string, string> = {};
-    try { const raw = cfgMap.get(`PRODUTOS_VALIDADE_${empresaId.toUpperCase()}`); if (raw) validadesMap = JSON.parse(raw); } catch { /* fallback vazio */ }
+    try { const raw = cfgMap.get(`PRODUTOS_VALIDADE_${empresaId.toUpperCase()}`); if (raw) validadesMap = JSON.parse(raw); } catch (err) { console.warn('[bot-pedidos] validadesMap inválido:', err); }
+    let disponibilidadeMap: Record<string, DisponibilidadeBot> = {};
+    try { const raw = cfgMap.get(`PRODUTOS_DISPONIBILIDADE_${empresaId.toUpperCase()}`); if (raw) disponibilidadeMap = JSON.parse(raw); } catch (err) { console.warn('[bot-pedidos] disponibilidadeMap inválido:', err); }
     let contatosUsrMap: Record<string, { telegram_chat_id?: string; whatsapp_id?: string }> = {};
-    try { const raw = cfgMap.get(`USUARIOS_CONTATOS_${empresaId.toUpperCase()}`); if (raw) contatosUsrMap = JSON.parse(raw); } catch { /* fallback vazio */ }
+    try { const raw = cfgMap.get(`USUARIOS_CONTATOS_${empresaId.toUpperCase()}`); if (raw) contatosUsrMap = JSON.parse(raw); } catch (err) { console.warn('[bot-pedidos] contatosUsrMap inválido:', err); }
 
-    const catalogo = ((produtos || []) as Array<{ id: string; nome: string; preco_venda: number; estoque_atual: number }>)
-      .filter((p) => Number(p.preco_venda) > 0 && Number(p.estoque_atual) > 0)
+    const catalogo = ((produtos || []) as Array<{ id: string; nome: string; preco_venda: number; estoque_atual: number; ativo?: boolean }>)
+      .filter((p) => p.ativo !== false && Number(p.preco_venda) > 0 && Number(p.estoque_atual) > 0 && isDisponivelHojeSaoPaulo(disponibilidadeMap[p.id]))
       .map((p) => ({ ...p, data_validade: validadesMap[p.id] || '' }));
 
     if (canal === 'telegram' && entrada.chatId) {

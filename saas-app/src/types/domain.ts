@@ -59,6 +59,15 @@ export interface SessaoAtiva {
   modoBanco: 'SUPABASE' | 'LOCAL';
 }
 
+export type ModoDisponibilidadeProduto = 'SEMPRE' | 'DIAS_SEMANA' | 'ALTERNADO';
+
+export interface DisponibilidadeProduto {
+  modo: ModoDisponibilidadeProduto;
+  diasSemana?: number[];
+  dataInicio?: string;
+  intervaloDias?: number;
+}
+
 export interface Produto {
   id: string;
   empresa_id: string;
@@ -73,6 +82,7 @@ export interface Produto {
   preco_sugerido: number;
   estoque_atual: number;
   data_validade?: string;
+  disponibilidade?: DisponibilidadeProduto;
   ativo: boolean;
 }
 
