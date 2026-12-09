@@ -97,7 +97,14 @@ export function notificarPlanilhaPosMutacao(sessao: SessaoAtiva): void {
   const url = obterWebappUrlSyncEmpresa(sessao);
   if (url) {
     lastAutoSyncSheetByEmpresa.set(sessao.unidadeAtivaId, Date.now());
-    dispararSyncPlanilhaBackground(url, sessao.unidadeAtivaId, 'SYNC_SUPABASE_TO_SHEET', sessao.token);
+    const planilhaId = sessao.empresa?.planilha_espelho_id || undefined;
+    dispararSyncPlanilhaBackground(
+      url,
+      sessao.unidadeAtivaId,
+      'SYNC_SUPABASE_TO_SHEET',
+      sessao.token,
+      planilhaId ? { planilha_id: planilhaId } : undefined
+    );
   }
 }
 

@@ -57,7 +57,8 @@ export function dispararSyncPlanilhaBackground(
   webappUrl: string,
   empresaId: string,
   action: 'SYNC_SUPABASE_TO_SHEET' | 'SYNC_BIDIRECTIONAL' = 'SYNC_SUPABASE_TO_SHEET',
-  sessionToken?: string
+  sessionToken?: string,
+  extraPayload?: Record<string, unknown>
 ): void {
   const url = String(webappUrl || '').trim();
   if (!url || !url.startsWith('http') || !empresaId) return;
@@ -68,7 +69,7 @@ export function dispararSyncPlanilhaBackground(
 
   const timer = setTimeout(() => {
     debounceTimers.delete(key);
-    void enviarPostBridge(url, empresaId, action, sessionToken);
+    void enviarPostBridge(url, empresaId, action, sessionToken, extraPayload);
   }, 250);
 
   debounceTimers.set(key, timer);
@@ -81,9 +82,10 @@ export async function dispararSyncPlanilhaImediata(
   webappUrl: string,
   empresaId: string,
   action: 'SYNC_SUPABASE_TO_SHEET' | 'SYNC_BIDIRECTIONAL' = 'SYNC_BIDIRECTIONAL',
-  sessionToken?: string
+  sessionToken?: string,
+  extraPayload?: Record<string, unknown>
 ): Promise<boolean> {
-  return enviarPostBridge(webappUrl, empresaId, action, sessionToken);
+  return enviarPostBridge(webappUrl, empresaId, action, sessionToken, extraPayload);
 }
 
 export interface CriarPlanilhaBridgeResult {

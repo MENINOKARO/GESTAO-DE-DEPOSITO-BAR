@@ -551,7 +551,13 @@ export function useConfigTab({
     }
     setBusy(true);
     try {
-      const ok = await dispararSyncPlanilhaImediata(urlAlvo, emp.id, 'SYNC_BIDIRECTIONAL', sessao.token);
+      const ok = await dispararSyncPlanilhaImediata(
+        urlAlvo,
+        emp.id,
+        'SYNC_BIDIRECTIONAL',
+        sessao.token,
+        emp.planilha_espelho_id ? { planilha_id: emp.planilha_espelho_id } : undefined
+      );
       if (ok) {
         await new Promise((r) => setTimeout(r, 1800));
         await onAtualizarDados();

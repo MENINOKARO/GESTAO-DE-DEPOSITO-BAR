@@ -352,7 +352,13 @@ export function App() {
     const ehMatriz = sessao.unidadeAtivaId === 'EMP-MATRIZ-DEFAULT' || sessao.empresa.tipo === 'MATRIZ';
     const urlBridge = snapshot?.configsExtras.webappUrl || (ehMatriz ? DEFAULT_GAS_WEBAPP_URL : '');
     if (urlBridge) {
-      await dispararSyncPlanilhaImediata(urlBridge, sessao.unidadeAtivaId, 'SYNC_BIDIRECTIONAL', sessao.token);
+      await dispararSyncPlanilhaImediata(
+        urlBridge,
+        sessao.unidadeAtivaId,
+        'SYNC_BIDIRECTIONAL',
+        sessao.token,
+        sessao.empresa?.planilha_espelho_id ? { planilha_id: sessao.empresa.planilha_espelho_id } : undefined
+      );
       await new Promise((r) => setTimeout(r, 1500));
     }
     await carregarDados(sessao);

@@ -649,7 +649,7 @@ function pegarProximoIdFila(fila, chave, idsUsadosSet) {
 // 🚀 MIGRAÇÃO / PUSH COMPLETO (PLANILHA ➔ SUPABASE)
 // ====================================================================
 
-function migrarTudoPlanilhaParaSupabase(silencioso) {
+function migrarTudoPlanilhaParaSupabase(silencioso, ssOverride) {
   const lock = LockService.getScriptLock();
   const acquired = lock.tryLock(25000);
   if (!acquired) {
@@ -657,7 +657,7 @@ function migrarTudoPlanilhaParaSupabase(silencioso) {
   }
 
   try {
-    const ss = SpreadsheetApp.getActive();
+    const ss = ssOverride || SpreadsheetApp.getActive();
     const empId = obterEmpresaId();
     const grpId = obterGrupoId();
     const webAppUrl = obterWebAppSyncUrl();
@@ -3043,9 +3043,9 @@ function sincronizarPlanilhaParaSupabaseSilencioso() {
   }
 }
 
-function sincronizarTudoBidirecional(silencioso) {
-  const pullRes = sincronizarSupabaseParaPlanilha(true);
-  const pushRes = migrarTudoPlanilhaParaSupabase(true);
+function sincronizarTudoBidirecional(silencioso, ssOverride) {
+  const pullRes = sincronizarSupabaseParaPlanilha(true, ssOverride);
+  const pushRes = migrarTudoPlanilhaParaSupabase(true, ssOverride);
   const msgFinal =
     `🔄 Sincronização Bidirecional 360° Concluída!\n\n` +
     `1) Supabase ➔ Planilha: ${pullRes.ok ? 'OK' : pullRes.msg}\n` +
@@ -3722,6 +3722,32 @@ function validarSessaoWebAppSupabase_(sessionToken, empresaId) {
   }
 }
 
+function obterPlanilhaAlvoWebApp_(payload, empReq) {
+  const idDireto = String((payload && payload.planilha_id) || '').trim();
+  if (idDireto) {
+    try {
+      return SpreadsheetApp.openById(idDireto);
+    } catch (eOpenDir) {
+      Logger.log('Aviso ao abrir planilha_id do payload: ' + eOpenDir);
+    }
+  }
+  const ssAtiva = SpreadsheetApp.getActive();
+  if (ssAtiva) return ssAtiva;
+
+  if (empReq) {
+    try {
+      const empRows = supabaseRequest(`empresas?id=eq.${encodeURIComponent(empReq)}&select=planilha_espelho_id&limit=1`, 'GET');
+      const pid = Array.isArray(empRows) && empRows[0] ? String(empRows[0].planilha_espelho_id || '').trim() : '';
+      if (pid) {
+        return SpreadsheetApp.openById(pid);
+      }
+    } catch (eEmpPid) {
+      Logger.log('Aviso ao buscar planilha_espelho_id da empresa: ' + eEmpPid);
+    }
+  }
+  return null;
+}
+
 function processarAcaoSyncWebApp(payload) {
   try {
     const acao = String((payload && payload.action) || 'PING').toUpperCase().trim();
@@ -3746,9 +3772,16 @@ function processarAcaoSyncWebApp(payload) {
       } catch (eSt) {
         Logger.log('Aviso ao gravar SUPABASE_SESSION_TOKEN: ' + eSt);
       }
+      if (empReq) {
+        try {
+          PropertiesService.getScriptProperties().setProperty('EMPRESA_ID_ATUAL', empReq);
+        } catch (eEmpProp) {
+          Logger.log('Aviso ao gravar EMPRESA_ID_ATUAL: ' + eEmpProp);
+        }
+      }
     }
 
-    if (empReq && empAtual && empReq !== empAtual && acao !== 'CRIAR_PLANILHA_EMPRESA' && acao !== 'PING') {
+    if (empReq && empAtual && empReq !== empAtual && acao !== 'CRIAR_PLANILHA_EMPRESA' && acao !== 'PING' && acao !== 'SYNC_SUPABASE_TO_SHEET' && acao !== 'SYNC_SHEET_TO_SUPABASE' && acao !== 'SYNC_BIDIRECTIONAL') {
       return ContentService.createTextOutput(
         JSON.stringify({
           ok: false,
@@ -3767,11 +3800,26 @@ function processarAcaoSyncWebApp(payload) {
         msg: 'Bridge Apps Script ↔ Supabase online!'
       };
     } else if (acao === 'SYNC_SUPABASE_TO_SHEET') {
-      resultado = sincronizarSupabaseParaPlanilha(true);
+      const ssAlvo = obterPlanilhaAlvoWebApp_(payload, empReq || empAtual);
+      if (!ssAlvo) {
+        resultado = { ok: false, msg: 'Planilha espelho da empresa não encontrada.' };
+      } else {
+        resultado = sincronizarSupabaseParaPlanilha(true, ssAlvo);
+      }
     } else if (acao === 'SYNC_SHEET_TO_SUPABASE') {
-      resultado = migrarTudoPlanilhaParaSupabase(true);
+      const ssAlvo = obterPlanilhaAlvoWebApp_(payload, empReq || empAtual);
+      if (!ssAlvo) {
+        resultado = { ok: false, msg: 'Planilha espelho da empresa não encontrada.' };
+      } else {
+        resultado = migrarTudoPlanilhaParaSupabase(true, ssAlvo);
+      }
     } else if (acao === 'SYNC_BIDIRECTIONAL') {
-      resultado = sincronizarTudoBidirecional(true);
+      const ssAlvo = obterPlanilhaAlvoWebApp_(payload, empReq || empAtual);
+      if (!ssAlvo) {
+        resultado = { ok: false, msg: 'Planilha espelho da empresa não encontrada.' };
+      } else {
+        resultado = sincronizarTudoBidirecional(true, ssAlvo);
+      }
     } else if (acao === 'INSTALAR_GATILHO') {
       resultado = instalarGatilhoSyncSupabase(true);
     } else if (acao === 'REPARAR_PEDIDO_LEGADO') {
