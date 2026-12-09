@@ -1004,6 +1004,92 @@ table.data-table tbody tr:hover {
   justify-content: center;
   padding: 16px;
   z-index: 80;
+  overflow-y: auto;
+}
+
+.modal-panel-scroll {
+  width: 100%;
+  max-height: 92vh;
+  overflow-y: auto;
+}
+
+.form-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.form-grid-3 {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 10px;
+}
+
+.form-grid-compra-header {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  gap: 10px;
+}
+
+.form-grid-compra-header.com-vencimento {
+  grid-template-columns: 1.5fr 1fr 0.9fr;
+}
+
+.form-grid-compra-item {
+  display: grid;
+  grid-template-columns: 2fr 0.8fr 1fr auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.modal-total-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.modal-actions-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+@media (max-width: 640px) {
+  .modal-overlay {
+    padding: 8px;
+    align-items: flex-start;
+  }
+
+  .modal-panel-scroll {
+    max-height: calc(100dvh - 16px);
+    padding: 14px;
+  }
+
+  .form-grid-2,
+  .form-grid-3,
+  .form-grid-compra-header,
+  .form-grid-compra-header.com-vencimento {
+    grid-template-columns: 1fr;
+  }
+
+  .form-grid-compra-item {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .form-grid-compra-item > :first-child,
+  .form-grid-compra-item > :last-child {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .modal-actions-row > button {
+    flex: 1 1 130px;
+    min-height: 40px;
+    justify-content: center;
+  }
 }
 
 .btn-xs {

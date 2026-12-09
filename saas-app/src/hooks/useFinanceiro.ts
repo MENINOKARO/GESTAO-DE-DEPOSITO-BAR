@@ -6,6 +6,7 @@ import {
 import { ContaPagar, ContaReceber, FormaPagamento, MovimentoCaixa, PainelSnapshot, SessaoAtiva } from '../types/domain';
 import { formatarMoeda } from '../utils/formatters';
 import { normalizarChavePixBCB } from '../utils/pixPayload';
+import type { DocumentoFiscalLido } from '../utils/leitorDocumentosFiscais';
 
 export type SubAbaFinanceiro = 'pagar' | 'receber' | 'caixa' | null;
 export type FiltroPagar = 'TODAS_PENDENTES' | 'VENCIDAS' | 'VENCE_HOJE' | 'NO_PRAZO' | 'PAGO' | 'CANCELADO' | 'TODAS';
@@ -585,6 +586,23 @@ export function useFinanceiro({
     window.open(destino, '_blank', 'noopener,noreferrer');
   }
 
+  function handleAplicarDocumentoContaPagar(doc: DocumentoFiscalLido) {
+    if (doc.fornecedor) setNovoFornecedor(doc.fornecedor);
+    if (doc.descricao || doc.resumo) setNovaDescricao(doc.descricao || doc.resumo);
+    if (doc.valor && doc.valor > 0) setNovoValorPagar(doc.valor.toFixed(2));
+    if (doc.vencimento) setNovoVencimento(doc.vencimento);
+    if (doc.categoriaSugerida) setNovaCategoria(doc.categoriaSugerida);
+    if (doc.formaPagamento) {
+      const f = doc.formaPagamento;
+      if (f === 'Boleto' || f === 'PIX' || f === 'Transferência' || f === 'Dinheiro') {
+        setNovaFormaPagar(f);
+      } else {
+        setNovaFormaPagar('Boleto');
+      }
+    }
+    onNotify(`✅ ${doc.resumo}`, doc.tipo === 'CODIGO_DESCONHECIDO' ? 'info' : 'success');
+  }
+
   const resumoModalFiado = contaReceberModal ? resumoValoresFiado(contaReceberModal) : null;
   const valorDigitadoFiado = Number((valorRecebimentoInput || '0').replace(',', '.')) || 0;
   const restanteAposReceber = resumoModalFiado
@@ -592,7 +610,7 @@ export function useFinanceiro({
     : 0;
 
   return {
-    sessao, snapshot, onNotify, onAtualizar, onIrConferencia, onIrFechamentoFiscal, subAba, setSubAba, busy, setBusy, isDono, podeCancelarPagar, movConverter, setMovConverter, novaFormaConverter, setNovaFormaConverter, contaCancelarModal, setContaCancelarModal, motivoCancelamento, setMotivoCancelamento, filtroPagar, setFiltroPagar, buscaPagar, setBuscaPagar, modalNovaContaOpen, setModalNovaContaOpen, novaDescricao, setNovaDescricao, novoFornecedor, setNovoFornecedor, novaCategoria, setNovaCategoria, novoValorPagar, setNovoValorPagar, novoVencimento, setNovoVencimento, novaFormaPagar, setNovaFormaPagar, novoTipoDespesa, setNovoTipoDespesa, contaPagarModal, setContaPagarModal, comissoesLoteModal, setComissoesLoteModal, comprovanteDespesa, setComprovanteDespesa, formaSaidaPagamento, setFormaSaidaPagamento, filtroReceber, setFiltroReceber, buscaReceber, setBuscaReceber, contaReceberModal, setContaReceberModal, valorRecebimentoInput, setValorRecebimentoInput, formaRecebimento, setFormaRecebimento, filtroCaixa, setFiltroCaixa, buscaCaixa, setBuscaCaixa, kpisPagar, comissoesAcumuladasPorVendedor, taxasMotoboyAcumuladas, contasPagarFiltradas, kpisReceber, contasReceberFiltradas, resumoCaixa, movimentacoesFiltradas, resumoModalFiado, restanteAposReceber, handleCadastrarContaPagar, abrirModalConfirmarPagamento, abrirModalPagarComissoesAcumuladas, handleSelecionarComprovanteDespesa, handleConfirmarPagamentoConta, abrirModalReceberFiado, handleConfirmarReceberFiado, handleCobrarMensageiro
+    sessao, snapshot, onNotify, onAtualizar, onIrConferencia, onIrFechamentoFiscal, subAba, setSubAba, busy, setBusy, isDono, podeCancelarPagar, movConverter, setMovConverter, novaFormaConverter, setNovaFormaConverter, contaCancelarModal, setContaCancelarModal, motivoCancelamento, setMotivoCancelamento, filtroPagar, setFiltroPagar, buscaPagar, setBuscaPagar, modalNovaContaOpen, setModalNovaContaOpen, novaDescricao, setNovaDescricao, novoFornecedor, setNovoFornecedor, novaCategoria, setNovaCategoria, novoValorPagar, setNovoValorPagar, novoVencimento, setNovoVencimento, novaFormaPagar, setNovaFormaPagar, novoTipoDespesa, setNovoTipoDespesa, contaPagarModal, setContaPagarModal, comissoesLoteModal, setComissoesLoteModal, comprovanteDespesa, setComprovanteDespesa, formaSaidaPagamento, setFormaSaidaPagamento, filtroReceber, setFiltroReceber, buscaReceber, setBuscaReceber, contaReceberModal, setContaReceberModal, valorRecebimentoInput, setValorRecebimentoInput, formaRecebimento, setFormaRecebimento, filtroCaixa, setFiltroCaixa, buscaCaixa, setBuscaCaixa, kpisPagar, comissoesAcumuladasPorVendedor, taxasMotoboyAcumuladas, contasPagarFiltradas, kpisReceber, contasReceberFiltradas, resumoCaixa, movimentacoesFiltradas, resumoModalFiado, restanteAposReceber, handleCadastrarContaPagar, handleAplicarDocumentoContaPagar, abrirModalConfirmarPagamento, abrirModalPagarComissoesAcumuladas, handleSelecionarComprovanteDespesa, handleConfirmarPagamentoConta, abrirModalReceberFiado, handleConfirmarReceberFiado, handleCobrarMensageiro
   };
 }
 export type FinanceiroState = ReturnType<typeof useFinanceiro>;

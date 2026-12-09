@@ -94,7 +94,7 @@ flowchart LR
 | `DashboardTab.tsx` | Panorama 360° com KPIs financeiros, recebimentos por forma de pagamento, demonstrativo por modo de venda, alertas de validade e fechamento fiscal. |
 | `AdminMasterTab.tsx` + `admin-master/*` | Orquestrador + hook `useAdminMaster` e subcomponentes (`MasterResumoKpis`, `EmpresasLicencasTable`, `FaturasComprovantesModal`, `SuporteRemotoPanel`, `PerfilConfigSaasPanel`, `AdminCadastrosModals`). |
 | `PagamentoAssinaturaCard.tsx` | Fluxo de pagamento e envio de comprovante de assinatura SaaS. |
-| `ClienteQuickModal.tsx` / `PixPaymentBox.tsx` / `NumberStepper.tsx` / `BoasVindasOnboarding.tsx` / `common/DescontoDinheiroBox.tsx` / `common/CatalogoProdutosGrid.tsx` | Modais e widgets reutilizáveis de apoio operacional, incluindo catálogo clicável compartilhado entre PDV e Delivery, desconto em dinheiro (%) com teto configurável (`utils/descontoDinheiro.ts`) e contabilização líquida em PDV, Comandas e Delivery. |
+| `ClienteQuickModal.tsx` / `PixPaymentBox.tsx` / `NumberStepper.tsx` / `BoasVindasOnboarding.tsx` / `common/DescontoDinheiroBox.tsx` / `common/CatalogoProdutosGrid.tsx` / `common/LeitorDocumentoBar.tsx` | Modais e widgets reutilizáveis de apoio operacional, incluindo catálogo clicável compartilhado entre PDV e Delivery, leitor unificado de Boleto/PIX/Chave NF-e/XML (`utils/leitorDocumentosFiscais.ts`) usado em Compras e Contas a Pagar, desconto em dinheiro (%) com teto configurável (`utils/descontoDinheiro.ts`) e contabilização líquida em PDV, Comandas e Delivery. |
 
 ### Serviços (`src/services/`)
 

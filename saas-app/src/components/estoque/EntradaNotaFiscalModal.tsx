@@ -1,17 +1,9 @@
-import {
-  AlertTriangle,
-  Camera,
-  FolderOpen,
-  Plus,
-  QrCode,
-  Trash2,
-  X
-} from 'lucide-react';
-import {
-  formatarMoeda
-} from '../../utils/formatters';
+import { AlertTriangle, Plus, Trash2, X } from 'lucide-react';
+import { formatarMoeda } from '../../utils/formatters';
 import type { EstoqueState } from '../../hooks/useEstoque';
 import { CompraConversaoBox } from './CompraConversaoBox';
+import { ItensPendentesVinculoBox } from './ItensPendentesVinculoBox';
+import { LeitorDocumentoBar } from '../common/LeitorDocumentoBar';
 
 export function EntradaNotaFiscalModal({ e }: { e: EstoqueState }) {
   const {
@@ -40,6 +32,12 @@ export function EntradaNotaFiscalModal({ e }: { e: EstoqueState }) {
     handleCompraRendimentoTotalChange,
     compraItens,
     setCompraItens,
+    itensPendentesNf,
+    historicoFornecedoresCompra,
+    handleAplicarDocumentoCompra,
+    handleSelecionarProdutoPendenteNf,
+    handleVincularItemPendenteNf,
+    handleRemoverItemPendenteNf,
     salvandoCompra,
     nfArquivo,
     setNfArquivo,
@@ -56,7 +54,6 @@ export function EntradaNotaFiscalModal({ e }: { e: EstoqueState }) {
     handleSelecionarArquivoNf,
     abrirCameraParaFoto,
     capturarFotoDaCamera,
-    abrirScannerQrOuBarras,
     handleSelecionarProdCompra,
     handleAdicionarItemCompra,
     handleConfirmarCompra,
@@ -68,7 +65,7 @@ export function EntradaNotaFiscalModal({ e }: { e: EstoqueState }) {
     <>
       {modalCompraAberto && (
         <div className="modal-overlay">
-          <div className="panel-card" style={{ maxWidth: 660, width: '100%', maxHeight: '92vh', overflowY: 'auto', borderColor: 'var(--border-accent)' }}>
+          <div className="panel-card modal-panel-scroll" style={{ maxWidth: 660, borderColor: 'var(--border-accent)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-subtle)', paddingBottom: 10, marginBottom: 12 }}>
               <div>
                 <h3 style={{ fontSize: 17 }}>🛒 Registrar Compra / Entrada de Estoque</h3>
@@ -82,125 +79,73 @@ export function EntradaNotaFiscalModal({ e }: { e: EstoqueState }) {
             </div>
 
             <form onSubmit={handleConfirmarCompra} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {/* BLOCO DE ANEXO DA NOTA FISCAL & LEITURA AUTOMÁTICA */}
-              <div style={{ background: 'rgba(139, 92, 246, 0.08)', border: '1px solid rgba(139, 92, 246, 0.3)', borderRadius: 12, padding: 12 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
-                  <div>
-                    <strong style={{ fontSize: 12.5, color: '#c084fc' }}>
-                      📄 Nota Fiscal &amp; Leitura Automática (Foto, Arquivo, QR Code / Código de Barras)
-                    </strong>
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                      Lê automaticamente fornecedor, pagamento, chave 44 dígitos e itens da nota
-                    </div>
-                  </div>
-                  {nfArquivo && (
-                    <span className="badge badge-ok">
-                      📎 {nfArquivo.fileName}
-                    </span>
-                  )}
-                </div>
+              <input
+                ref={fallbackFotoRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={handleSelecionarArquivoNf}
+                disabled={analisandoNf}
+                style={{ display: 'none' }}
+              />
 
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                  <input
-                    ref={fallbackFotoRef}
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    onChange={handleSelecionarArquivoNf}
-                    disabled={analisandoNf}
-                    style={{ display: 'none' }}
+              <LeitorDocumentoBar
+                titulo="📄 Nota Fiscal & Leitura Automática (XML, Boleto, PIX, QR / Barras, Foto/PDF)"
+                subtitulo="Preenche fornecedor, pagamento, vencimento, chave 44 dígitos e itens da nota"
+                onDocumentoLido={handleAplicarDocumentoCompra}
+                historicoFornecedores={historicoFornecedoresCompra}
+                permitirXml
+                ocupado={analisandoNf}
+                onArquivoFotoPdf={handleSelecionarArquivoNf}
+                onTirarFotoClick={scannerAberto && cameraModo === 'FOTO' ? fecharScannerCamera : () => void abrirCameraParaFoto()}
+                fotoCameraAberta={scannerAberto && cameraModo === 'FOTO'}
+                anexoNome={nfArquivo?.fileName}
+                onRemoverAnexo={() => setNfArquivo(null)}
+              />
+
+              {scannerAberto && cameraModo === 'FOTO' && (
+                <div style={{ background: '#020617', borderRadius: 10, padding: 8, textAlign: 'center' }}>
+                  <video
+                    ref={videoRef}
+                    playsInline
+                    muted
+                    style={{ width: '100%', maxHeight: 220, borderRadius: 8, objectFit: 'cover' }}
                   />
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-xs"
-                    style={{ cursor: analisandoNf ? 'wait' : 'pointer', padding: '7px 11px' }}
-                    disabled={analisandoNf}
-                    onClick={scannerAberto && cameraModo === 'FOTO' ? fecharScannerCamera : () => void abrirCameraParaFoto()}
-                  >
-                    <Camera size={14} />
-                    <span>{analisandoNf ? 'Lendo...' : scannerAberto && cameraModo === 'FOTO' ? 'Fechar Câmera' : '📷 Tirar Foto'}</span>
-                  </button>
-
-                  <label className="btn btn-xs" style={{ cursor: analisandoNf ? 'wait' : 'pointer', padding: '7px 11px' }}>
-                    <FolderOpen size={14} />
-                    <span>📁 Buscar Arquivo (Foto/PDF)</span>
-                    <input
-                      type="file"
-                      accept="image/*,application/pdf"
-                      onChange={handleSelecionarArquivoNf}
-                      disabled={analisandoNf}
-                      style={{ display: 'none' }}
-                    />
-                  </label>
-
-                  <button
-                    type="button"
-                    className="btn btn-xs"
-                    style={{ padding: '7px 11px', borderColor: '#38bdf8', color: '#38bdf8' }}
-                    onClick={scannerAberto && cameraModo === 'SCANNER' ? fecharScannerCamera : () => void abrirScannerQrOuBarras()}
-                  >
-                    <QrCode size={14} />
-                    <span>{scannerAberto && cameraModo === 'SCANNER' ? 'Fechar Câmera' : '📲 Ler QR / Código de Barras'}</span>
-                  </button>
-
-                  {nfArquivo && (
+                  <div style={{ fontSize: 11.5, color: '#38bdf8', marginTop: 6 }}>{scannerMsg}</div>
+                  <div style={{ marginTop: 8, display: 'flex', gap: 8, justifyContent: 'center', flexWrap: 'wrap' }}>
                     <button
                       type="button"
-                      className="btn btn-danger btn-xs"
-                      style={{ padding: '7px 10px' }}
-                      onClick={() => setNfArquivo(null)}
+                      className="btn btn-success btn-xs"
+                      style={{ padding: '7px 14px' }}
+                      onClick={() => void capturarFotoDaCamera()}
                     >
-                      <X size={13} /> Remover Anexo
+                      📸 Capturar Foto
                     </button>
-                  )}
+                    <button
+                      type="button"
+                      className="btn btn-xs"
+                      onClick={() => fallbackFotoRef.current?.click()}
+                    >
+                      📁 Escolher Imagem
+                    </button>
+                  </div>
                 </div>
+              )}
 
-                {scannerAberto && (
-                  <div style={{ marginTop: 10, background: '#020617', borderRadius: 10, padding: 8, textAlign: 'center' }}>
-                    <video
-                      ref={videoRef}
-                      playsInline
-                      muted
-                      style={{ width: '100%', maxHeight: 220, borderRadius: 8, objectFit: 'cover' }}
-                    />
-                    <div style={{ fontSize: 11.5, color: '#38bdf8', marginTop: 6 }}>{scannerMsg}</div>
-                    {cameraModo === 'FOTO' && (
-                      <div style={{ marginTop: 8, display: 'flex', gap: 8, justifyContent: 'center' }}>
-                        <button
-                          type="button"
-                          className="btn btn-success btn-xs"
-                          style={{ padding: '7px 14px' }}
-                          onClick={() => void capturarFotoDaCamera()}
-                        >
-                          📸 Capturar Foto
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-xs"
-                          onClick={() => fallbackFotoRef.current?.click()}
-                        >
-                          📁 Escolher Imagem
-                        </button>
-                      </div>
-                    )}
+              {nfArquivo?.previewUrl && (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <img
+                    src={nfArquivo.previewUrl}
+                    alt="Prévia NF"
+                    style={{ width: 54, height: 54, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border-subtle)' }}
+                  />
+                  <div style={{ fontSize: 11.5, color: '#34d399' }}>
+                    {analisandoNf ? '🤖 Extraindo itens e valores da nota...' : '✅ Nota pronta para envio automático ao Drive'}
                   </div>
-                )}
+                </div>
+              )}
 
-                {nfArquivo?.previewUrl && (
-                  <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <img
-                      src={nfArquivo.previewUrl}
-                      alt="Prévia NF"
-                      style={{ width: 54, height: 54, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--border-subtle)' }}
-                    />
-                    <div style={{ fontSize: 11.5, color: '#34d399' }}>
-                      {analisandoNf ? '🤖 Extraindo itens e valores da nota...' : '✅ Nota pronta para envio automático ao Drive'}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: compraIsPrazo ? '1.5fr 1fr 0.9fr' : '1.5fr 1fr', gap: 10 }}>
+              <div className={`form-grid-compra-header ${compraIsPrazo ? 'com-vencimento' : ''}`}>
                 <div>
                   <label className="field-label">Fornecedor *</label>
                   <input
@@ -255,7 +200,7 @@ export function EntradaNotaFiscalModal({ e }: { e: EstoqueState }) {
                 <div style={{ fontSize: 12, fontWeight: 700, color: '#c084fc', marginBottom: 8 }}>
                   📦 Adicionar Produtos à Compra
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: '2fr 0.8fr 1fr auto', gap: 8, alignItems: 'end' }}>
+                <div className="form-grid-compra-item">
                   <div>
                     <label className="field-label">Produto</label>
                     <select
@@ -313,6 +258,14 @@ export function EntradaNotaFiscalModal({ e }: { e: EstoqueState }) {
                   onRendimentoTotalChange={handleCompraRendimentoTotalChange}
                 />
 
+                <ItensPendentesVinculoBox
+                  itens={itensPendentesNf}
+                  produtos={produtos}
+                  onSelecionarProduto={handleSelecionarProdutoPendenteNf}
+                  onVincular={handleVincularItemPendenteNf}
+                  onRemover={handleRemoverItemPendenteNf}
+                />
+
                 {compraItens.length > 0 && (
                   <div className="table-wrap" style={{ marginTop: 12 }}>
                     <table className="data-table">
@@ -359,10 +312,8 @@ export function EntradaNotaFiscalModal({ e }: { e: EstoqueState }) {
               </div>
 
               <div
+                className="modal-total-bar"
                 style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
                   padding: '10px 14px',
                   borderRadius: 10,
                   background: 'rgba(16, 185, 129, 0.1)',
@@ -418,7 +369,7 @@ export function EntradaNotaFiscalModal({ e }: { e: EstoqueState }) {
                 </div>
               )}
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+              <div className="modal-actions-row" style={{ marginTop: 4 }}>
                 <button
                   type="button"
                   className="btn"

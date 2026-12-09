@@ -12,6 +12,7 @@ import {
   modalOverlayStyle
 } from '../../hooks/useFinanceiro';
 import type { FinanceiroState } from '../../hooks/useFinanceiro';
+import { LeitorDocumentoBar } from '../common/LeitorDocumentoBar';
 
 export function FinanceiroModals({ f }: { f: FinanceiroState }) {
   const {
@@ -41,6 +42,7 @@ export function FinanceiroModals({ f }: { f: FinanceiroState }) {
     formaSaidaPagamento,
     setFormaSaidaPagamento,
     handleCadastrarContaPagar,
+    handleAplicarDocumentoContaPagar,
     handleSelecionarComprovanteDespesa,
     handleConfirmarPagamentoConta
   } = f;
@@ -48,8 +50,8 @@ export function FinanceiroModals({ f }: { f: FinanceiroState }) {
   return (
     <>
       {modalNovaContaOpen && (
-        <div style={modalOverlayStyle}>
-          <div className="panel-card" style={{ maxWidth: 520, width: '100%', borderColor: 'var(--border-accent)' }}>
+        <div className="modal-overlay">
+          <div className="panel-card modal-panel-scroll" style={{ maxWidth: 540, borderColor: 'var(--border-accent)' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
               <h3 style={{ fontSize: 17, display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Plus size={18} color="#f87171" />
@@ -66,6 +68,14 @@ export function FinanceiroModals({ f }: { f: FinanceiroState }) {
             </div>
 
             <form style={{ display: 'flex', flexDirection: 'column', gap: 12 }} onSubmit={handleCadastrarContaPagar}>
+              <LeitorDocumentoBar
+                titulo="📲 Ler Boleto, QR Code PIX, Código de Barras ou XML"
+                subtitulo="Preenche automaticamente fornecedor, valor, vencimento, categoria e forma"
+                onDocumentoLido={handleAplicarDocumentoContaPagar}
+                permitirXml
+                ocupado={busy}
+              />
+
               <div>
                 <label className="field-label">Fornecedor / Credor *</label>
                 <input
@@ -88,7 +98,7 @@ export function FinanceiroModals({ f }: { f: FinanceiroState }) {
                 />
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div className="form-grid-2">
                 <div>
                   <label className="field-label">Valor (R$) *</label>
                   <input
@@ -114,7 +124,7 @@ export function FinanceiroModals({ f }: { f: FinanceiroState }) {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 10 }}>
+              <div className="form-grid-3">
                 <div>
                   <label className="field-label">Categoria</label>
                   <select
@@ -159,7 +169,7 @@ export function FinanceiroModals({ f }: { f: FinanceiroState }) {
                 </div>
               </div>
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
+              <div className="modal-actions-row" style={{ marginTop: 6 }}>
                 <button
                   type="button"
                   className="btn"
