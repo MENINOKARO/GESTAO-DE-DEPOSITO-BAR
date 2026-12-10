@@ -107,11 +107,14 @@ export function useAutoRefreshSnapshot({
     };
   }, [sessao]);
 
-  // Sincronização em tempo real entre painéis abertos (Supabase Realtime + Foco + Fallback rápido 10s)
+  // Sincronização em tempo real entre painéis abertos (Supabase Realtime + Foco com cooldown + Fallback econômico)
   useEffect(() => {
     if (!sessao) return;
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     const tabelaPendenteRef = { valor: '' };
+    const ultimaAtualizacaoRef = { valor: Date.now() };
+    const realtimeConectadoRef = { valor: false };
+
     const agendarRefreshSilencioso = (tabela = '') => {
       if (sessaoExpirouPorInatividade()) return;
       if (tabela) {
@@ -124,6 +127,7 @@ export function useAutoRefreshSnapshot({
         if (sessaoExpirouPorInatividade()) return;
         const alvo = tabelaPendenteRef.valor;
         tabelaPendenteRef.valor = '';
+        ultimaAtualizacaoRef.valor = Date.now();
         if (alvo === 'comandas' || alvo === 'comanda_itens') {
           void atualizarFatiaSnapshot(sessao, 'comandas');
         } else if (alvo === 'delivery' || alvo === 'delivery_itens') {
@@ -147,11 +151,17 @@ export function useAutoRefreshSnapshot({
             { event: '*', schema: 'public', filter: `empresa_id=eq.${sessao.unidadeAtivaId}` },
             (payload) => agendarRefreshSilencioso(String(payload?.table || ''))
           )
-          .subscribe()
+          .subscribe((status) => {
+            realtimeConectadoRef.valor = status === 'SUBSCRIBED';
+          })
       : null;
 
     const onFocusOrVisible = () => {
-      if (document.visibilityState === 'visible' && !sessaoExpirouPorInatividade()) {
+      if (
+        document.visibilityState === 'visible' &&
+        !sessaoExpirouPorInatividade() &&
+        Date.now() - ultimaAtualizacaoRef.valor >= 30_000
+      ) {
         agendarRefreshSilencioso();
       }
     };
@@ -163,6 +173,7 @@ export function useAutoRefreshSnapshot({
       try {
         const res = await sincronizarPendenciasOffline(sessao);
         if (res.sincronizados > 0) {
+          ultimaAtualizacaoRef.valor = Date.now();
           await carregarDados(sessao, true);
         }
       } catch (err) {
@@ -175,20 +186,23 @@ export function useAutoRefreshSnapshot({
     };
     window.addEventListener('online', onOnline);
 
-    // Fallback leve a cada 10s caso alguma tabela não tenha Realtime habilitado no Supabase
-    const fastInterval = window.setInterval(() => {
-      if (document.visibilityState === 'visible' && !sessaoExpirouPorInatividade()) {
-        void tentarSincronizarOutbox();
+    // Outbox offline a cada 15s (zero queries se vazia); fallback de snapshot só se Realtime cair (60s) ou a cada 3 min
+    const fallbackInterval = window.setInterval(() => {
+      if (document.visibilityState !== 'visible' || sessaoExpirouPorInatividade()) return;
+      void tentarSincronizarOutbox();
+      const intervaloSnapshotMs = realtimeConectadoRef.valor ? 180_000 : 60_000;
+      if (Date.now() - ultimaAtualizacaoRef.valor >= intervaloSnapshotMs) {
+        ultimaAtualizacaoRef.valor = Date.now();
         void carregarDados(sessao, true);
       }
-    }, 10000);
+    }, 15_000);
 
     return () => {
       if (debounceTimer) clearTimeout(debounceTimer);
       window.removeEventListener('focus', onFocusOrVisible);
       window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
-      window.clearInterval(fastInterval);
+      window.clearInterval(fallbackInterval);
       if (client && channel) {
         void client.removeChannel(channel);
       }
