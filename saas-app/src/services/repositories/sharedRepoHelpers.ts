@@ -228,8 +228,13 @@ export async function gerarProximoIdSequencial(
   empId: string,
   digitos = 4
 ): Promise<string> {
+  const empTag = empId && empId !== 'EMP-MATRIZ-DEFAULT'
+    ? empId.replace(/[^A-Z0-9]/gi, '').slice(-6).toUpperCase()
+    : '';
+  const prefixoEfetivo = empTag ? `${prefixo}-${empTag}` : prefixo;
+
   let maxNum = 0;
-  const rx = new RegExp(`^${prefixo}-0*(\\d+)$`, 'i');
+  const rx = new RegExp(`^${prefixoEfetivo}-0*(\\d+)$`, 'i');
   const extrair = (txt: string) => {
     const m = String(txt || '').trim().match(rx);
     if (m) {
@@ -262,7 +267,7 @@ export async function gerarProximoIdSequencial(
         : db.compras || [];
     lista.filter((item) => item.empresa_id === empId).forEach((item) => extrair(item.id));
   }
-  return `${prefixo}-${String(maxNum + 1).padStart(digitos, '0')}`;
+  return `${prefixoEfetivo}-${String(maxNum + 1).padStart(digitos, '0')}`;
 }
 
 

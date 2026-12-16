@@ -71,6 +71,7 @@ import { EquipeTab } from './components/EquipeTab';
 import { ClientesTab } from './components/ClientesTab';
 import { PagamentoAssinaturaCard } from './components/PagamentoAssinaturaCard';
 import { BoasVindasOnboarding } from './components/BoasVindasOnboarding';
+import { PrimeirosPassosGuia } from './components/PrimeirosPassosGuia';
 import { useAutoRefreshSnapshot } from './hooks/useAutoRefreshSnapshot';
 import { useAutoPrintQueue } from './hooks/useAutoPrintQueue';
 import { useSessionIdleTimeout } from './hooks/useSessionIdleTimeout';
@@ -104,6 +105,7 @@ type AbaAtiva =
 export function App() {
   const [sessao, setSessao] = useState<SessaoAtiva | null>(() => recuperarSessaoLocal());
   const [boasVindasTick, setBoasVindasTick] = useState(0);
+  const [guiaInicialTick, setGuiaInicialTick] = useState(0);
   const [setupInfo, setSetupInfo] = useState<{
     precisaSetupDono: boolean;
     empresaId: string;
@@ -685,8 +687,8 @@ export function App() {
         </div>
       )}
 
-      {/* FAIXA SUPERIOR FIXA DE KPIS CLICÁVEIS (DONO/GERENTE: FINANCEIRO + OPERAÇÃO; VENDEDOR: APENAS COMANDAS & DELIVERY) */}
-      {snapshot && !isModoMonitorExclusivo && (!isAdmin || modoSuporteAdmin) && (mostrarMenuModulos || abaAtiva === 'pdv' || abaAtiva === 'dashboard') && (
+      {/* FAIXA SUPERIOR FIXA DE KPIS CLICÁVEIS (EXIBIDA APENAS NA PÁGINA INICIAL DOS CARDS E NO PANORAMA 360°) */}
+      {snapshot && !isModoMonitorExclusivo && (!isAdmin || modoSuporteAdmin) && (mostrarMenuModulos || abaAtiva === 'dashboard') && (
         <section className="no-print" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {!isOperador && (
             <div style={{ display: 'flex', justifyContent: 'flex-end', paddingInline: 18, paddingTop: 10 }}>
@@ -939,6 +941,40 @@ export function App() {
             />
           ) : mostrarMenuModulos ? (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+              {(() => {
+                void guiaInicialTick;
+                if (isAdmin || isOperador) return null;
+                let dispensado = false;
+                try {
+                  dispensado = localStorage.getItem(`gn360_guia_dispensado_${sessao.unidadeAtivaId}`) === '1';
+                } catch (err) {
+                  registrarErroOperacional('App.guiaDispensado', err, { empresaId: sessao.unidadeAtivaId }, 'aviso');
+                }
+                const incompleto =
+                  snapshot.produtos.length === 0 ||
+                  snapshot.clientes.length === 0 ||
+                  !String(snapshot.empresa.chave_pix || '').trim();
+                if (dispensado || !incompleto) return null;
+                const marcarGuiaVisto = () => {
+                  try {
+                    localStorage.setItem(`gn360_guia_dispensado_${sessao.unidadeAtivaId}`, '1');
+                  } catch (err) {
+                    registrarErroOperacional('App.dispensarGuia', err, { empresaId: sessao.unidadeAtivaId }, 'aviso');
+                  }
+                  setGuiaInicialTick((n) => n + 1);
+                };
+                return (
+                  <PrimeirosPassosGuia
+                    snapshot={snapshot}
+                    onIrAba={(abaDestino) => {
+                      marcarGuiaVisto();
+                      setAbaAtiva(abaDestino);
+                      setMostrarMenuModulos(false);
+                    }}
+                    onDispensar={marcarGuiaVisto}
+                  />
+                );
+              })()}
               {/* VENDAS & ATENDIMENTO */}
               <div>
                 <div className="nav-section-label" style={{ marginBottom: 10 }}>
@@ -1413,6 +1449,10 @@ export function App() {
                     onRefreshSyncStatus={() => atualizarStatusSync(sessao)}
                     onUnidadesAtualizadas={handleUnidadesAtualizadas}
                     onAtualizarDados={() => carregarDados(sessao)}
+                    onIrAba={(abaDestino) => {
+                      setAbaAtiva(abaDestino);
+                      setMostrarMenuModulos(false);
+                    }}
                   />
                 </Suspense>
               )}

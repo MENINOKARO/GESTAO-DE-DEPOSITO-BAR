@@ -1,6 +1,7 @@
 import {
   Building2,
   Crown,
+  MessageCircle,
   Receipt,
   RefreshCw,
   Server,
@@ -12,7 +13,13 @@ import {
 } from '../../utils/formatters';
 import type { AdminMasterState } from '../../hooks/useAdminMaster';
 
-export function MasterResumoKpis({ m }: { m: AdminMasterState }) {
+export function MasterResumoKpis({
+  m,
+  onAbrirConviteZap
+}: {
+  m: AdminMasterState;
+  onAbrirConviteZap?: () => void;
+}) {
   const {
     sessao,
     subAba,
@@ -36,9 +43,16 @@ export function MasterResumoKpis({ m }: { m: AdminMasterState }) {
             Painel exclusivo do Administrador da plataforma ({sessao.usuario.username})
           </div>
         </div>
-        <button type="button" className="btn" onClick={() => void carregar()} disabled={loading || busy}>
-          <RefreshCw size={14} /> Atualizar
-        </button>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {onAbrirConviteZap && (
+            <button type="button" className="btn btn-success" onClick={onAbrirConviteZap}>
+              <MessageCircle size={14} /> Convidar via WhatsApp
+            </button>
+          )}
+          <button type="button" className="btn" onClick={() => void carregar()} disabled={loading || busy}>
+            <RefreshCw size={14} /> Atualizar
+          </button>
+        </div>
       </div>
 
       {/* KPIs */}

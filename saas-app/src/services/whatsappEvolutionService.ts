@@ -458,3 +458,96 @@ export async function registrarWebhookTelegramBotPedidos(
     return { ok: false, msg: 'Erro de rede ao configurar webhook do Telegram.' };
   }
 }
+
+export interface ContatoWhatsAppEvolution {
+  id: string;
+  nome: string;
+  numero: string;
+  origem: 'EVOLUTION' | 'AGENDA' | 'VCARD' | 'MANUAL';
+}
+
+export function normalizarTelefoneWhatsAppBr(valor: string): string {
+  const digits = String(valor || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('55') && digits.length >= 12) return digits;
+  if (digits.length >= 10 && digits.length <= 11) return `55${digits}`;
+  return digits;
+}
+
+export function gerarLinkWhatsAppComMensagem(numero: string, mensagem: string): string {
+  const fone = normalizarTelefoneWhatsAppBr(numero);
+  const texto = encodeURIComponent(String(mensagem || '').trim());
+  if (!fone) return '';
+  return `https://wa.me/${fone}${texto ? `?text=${texto}` : ''}`;
+}
+
+export async function listarContatosWhatsAppEvolution(
+  cfg: EvolutionEmpresaConfig
+): Promise<{ ok: boolean; contatos: ContatoWhatsAppEvolution[]; msg: string }> {
+  const baseUrl = cfg.url.trim().replace(/\/+$/, '');
+  const instance = cfg.instance.trim();
+  const apiKey = cfg.apiKey.trim();
+  if (!baseUrl || !instance || !apiKey) {
+    return {
+      ok: false,
+      contatos: [],
+      msg: 'Configure URL, Instância e API Key da Evolution API para puxar contatos do WhatsApp.'
+    };
+  }
+
+  try {
+    const resp = await fetchComTimeout(
+      `${baseUrl}/chat/findContacts/${encodeURIComponent(instance)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: apiKey },
+        body: JSON.stringify({ where: {} })
+      },
+      18000
+    );
+    if (!resp.ok) {
+      return {
+        ok: false,
+        contatos: [],
+        msg: `Não foi possível listar contatos da instância ${instance} (HTTP ${resp.status}).`
+      };
+    }
+
+    const raw = (await resp.json().catch(() => [])) as Array<{
+      id?: string;
+      remoteJid?: string;
+      pushName?: string;
+      name?: string;
+    }>;
+    if (!Array.isArray(raw)) {
+      return { ok: true, contatos: [], msg: 'Nenhum contato retornado pela Evolution API.' };
+    }
+
+    const vistos = new Set<string>();
+    const contatos: ContatoWhatsAppEvolution[] = [];
+    for (const item of raw) {
+      const jid = String(item.remoteJid || item.id || '').trim();
+      if (!jid || jid.endsWith('@g.us') || jid.includes('status@broadcast')) continue;
+      const numero = normalizarTelefoneWhatsAppBr(jid.split('@')[0] || '');
+      if (numero.length < 10 || vistos.has(numero)) continue;
+      vistos.add(numero);
+      const nome = String(item.name || item.pushName || '').trim() || `+${numero}`;
+      contatos.push({
+        id: jid,
+        nome,
+        numero,
+        origem: 'EVOLUTION'
+      });
+    }
+
+    contatos.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+    return {
+      ok: true,
+      contatos,
+      msg: `${contatos.length} contato(s) carregado(s) do WhatsApp.`
+    };
+  } catch (err) {
+    console.warn('[whatsappEvolutionService] Falha ao listar contatos Evolution:', err);
+    return { ok: false, contatos: [], msg: 'Erro de rede ao consultar contatos na Evolution API.' };
+  }
+}

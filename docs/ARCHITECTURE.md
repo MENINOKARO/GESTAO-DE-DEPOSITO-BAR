@@ -92,9 +92,9 @@ flowchart LR
 | `EquipeTab.tsx` | Gestão de colaboradores, perfis (`DONO`, `GERENTE`, `VENDEDOR`, `MONITOR_PREPARO`, `MONITOR_DELIVERY`) e detecção de Telegram Chat ID. |
 | `ConfigTab.tsx` + `config/*` | Orquestrador + hook `useConfigTab` e subcomponentes (`ConfigEmpresaForm`, `ConfigImpressoraTermica`, `ConfigIntegracoesBotDrive`, `DiagnosticoLogsPanel`). |
 | `DashboardTab.tsx` | Panorama 360° com KPIs financeiros, recebimentos por forma de pagamento, demonstrativo por modo de venda, alertas de validade e fechamento fiscal. |
-| `AdminMasterTab.tsx` + `admin-master/*` | Orquestrador + hook `useAdminMaster` e subcomponentes (`MasterResumoKpis`, `EmpresasLicencasTable`, `FaturasComprovantesModal`, `SuporteRemotoPanel`, `PerfilConfigSaasPanel`, `AdminCadastrosModals`). |
+| `AdminMasterTab.tsx` + `admin-master/*` | Orquestrador + hook `useAdminMaster` e subcomponentes (`MasterResumoKpis`, `EmpresasLicencasTable`, `FaturasComprovantesModal`, `SuporteRemotoPanel`, `PerfilConfigSaasPanel`, `AdminCadastrosModals`, `MasterConviteWhatsAppModal` para convites via WhatsApp). |
 | `PagamentoAssinaturaCard.tsx` | Fluxo de pagamento e envio de comprovante de assinatura SaaS. |
-| `ClienteQuickModal.tsx` / `PixPaymentBox.tsx` / `NumberStepper.tsx` / `BoasVindasOnboarding.tsx` / `common/DescontoDinheiroBox.tsx` / `common/CatalogoProdutosGrid.tsx` / `common/LeitorDocumentoBar.tsx` | Modais e widgets reutilizáveis de apoio operacional, incluindo catálogo clicável compartilhado entre PDV e Delivery, leitor unificado de Boleto/PIX/Chave NF-e/XML (`utils/leitorDocumentosFiscais.ts`) usado em Compras e Contas a Pagar, desconto em dinheiro (%) com teto configurável (`utils/descontoDinheiro.ts`) e contabilização líquida em PDV, Comandas e Delivery. |
+| `ClienteQuickModal.tsx` / `PixPaymentBox.tsx` / `NumberStepper.tsx` / `BoasVindasOnboarding.tsx` / `PrimeirosPassosGuia.tsx` / `common/DescontoDinheiroBox.tsx` / `common/CatalogoProdutosGrid.tsx` / `common/LeitorDocumentoBar.tsx` | Modais e widgets reutilizáveis de apoio operacional, incluindo catálogo clicável compartilhado entre PDV e Delivery, guia passo a passo de 1º cadastro (`PrimeirosPassosGuia`), leitor unificado de Boleto/PIX/Chave NF-e/XML (`utils/leitorDocumentosFiscais.ts`) usado em Compras e Contas a Pagar, desconto em dinheiro (%) com teto configurável (`utils/descontoDinheiro.ts`) e contabilização líquida em PDV, Comandas e Delivery. |
 
 ### Serviços (`src/services/`)
 
@@ -105,7 +105,7 @@ flowchart LR
 | `supabaseClient.ts` | Configuração dinâmica de URL/Anon Key, cache do `SupabaseClient` e injeção dos headers multi-tenant. |
 | `thermalPrintService.ts` | Impressão térmica multiplataforma (Web/Electron/Bluetooth/Serial COM) em 58mm/80mm e geração de extrato de pedido. |
 | `googleDriveMirrorService.ts` | Integração OAuth com Google Drive para criação de pastas/planilhas espelho e upload de PDFs/NFs. |
-| `whatsappEvolutionService.ts` | Comunicação com Evolution API (wake-up com retries, QR Code, teste de envio) e registro de webhook do Telegram. |
+| `whatsappEvolutionService.ts` | Comunicação com Evolution API (wake-up com retries, QR Code, listagem de contatos WhatsApp, teste de envio), geração de links `wa.me` e registro de webhook do Telegram. |
 | `telegramService.ts` | Consultas à API do Telegram (info do bot, detecção automática de Chat ID e envio de mensagens). |
 | `sheetBridgeService.ts` | Disparo em background/imediato de sincronização com o WebApp do Google Apps Script. |
 | `pdfReportService.ts` | Geração de relatórios PDF A4 via `jspdf` / `jspdf-autotable` e compartilhamento multi-dispositivo. |
