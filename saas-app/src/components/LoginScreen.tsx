@@ -31,7 +31,7 @@ export function LoginScreen({
 }: LoginScreenProps) {
   const [login, setLogin] = useState('');
   const [senha, setSenha] = useState('');
-  const [lembrar, setLembrar] = useState(true);
+  const [lembrar, setLembrar] = useState(false);
   const [verSenha, setVerSenha] = useState(false);
   const [carregando, setCarregando] = useState(false);
   const [alerta, setAlerta] = useState<{ tipo: 'error' | 'success'; texto: string } | null>(null);
@@ -425,15 +425,16 @@ export function LoginScreen({
             </button>
           </form>
         ) : (
-          <form id="formLoginWeb" onSubmit={handleLoginSubmit}>
+          <form id="formLoginWeb" autoComplete="off" onSubmit={handleLoginSubmit}>
             <div className="login-input-group">
               <label htmlFor="loginUsuarioInput">Usuário</label>
               <input
                 type="text"
                 id="loginUsuarioInput"
+                name="gn360_user_off"
                 className="login-input"
                 placeholder="Usuário"
-                autoComplete="username"
+                autoComplete="off"
                 value={login}
                 onChange={(e) => setLogin(e.target.value)}
                 required
@@ -446,9 +447,10 @@ export function LoginScreen({
                 <input
                   type={verSenha ? 'text' : 'password'}
                   id="loginSenhaInput"
+                  name="gn360_pass_off"
                   className="login-input"
                   placeholder="Senha"
-                  autoComplete="current-password"
+                  autoComplete="new-password"
                   value={senha}
                   onChange={(e) => setSenha(e.target.value)}
                   required

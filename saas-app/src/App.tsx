@@ -128,6 +128,7 @@ export function App() {
   const [configMasterPublica, setConfigMasterPublica] = useState<ConfigMasterSaas | null>(null);
   const [modoSuporteAdmin, setModoSuporteAdmin] = useState(false);
   const [sincronizando, setSincronizando] = useState(false);
+  const [loginResetTick, setLoginResetTick] = useState(0);
   const [modalSairAberto, setModalSairAberto] = useState(false);
   const [saindo, setSaindo] = useState(false);
   const [toasts, setToasts] = useState<ToastMensagem[]>([]);
@@ -345,6 +346,7 @@ export function App() {
       limparSessaoLocal();
       setSessao(null);
       setSnapshot(null);
+      setLoginResetTick((n) => n + 1);
       setModalSairAberto(false);
       setSaindo(false);
     }
@@ -445,6 +447,7 @@ export function App() {
     return (
       <>
         <LoginScreen
+          key={loginResetTick}
           precisaSetupDono={setupInfo.precisaSetupDono}
           setupEmpresaId={setupInfo.empresaId}
           setupNomeEmpresa={setupInfo.nomeEmpresa}

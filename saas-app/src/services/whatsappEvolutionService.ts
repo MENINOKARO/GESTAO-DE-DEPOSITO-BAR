@@ -481,6 +481,55 @@ export function gerarLinkWhatsAppComMensagem(numero: string, mensagem: string): 
   return `https://wa.me/${fone}${texto ? `?text=${texto}` : ''}`;
 }
 
+function extrairArrayEvolution(json: unknown): Array<Record<string, unknown>> {
+  if (Array.isArray(json)) return json as Array<Record<string, unknown>>;
+  if (json && typeof json === 'object') {
+    const obj = json as Record<string, unknown>;
+    if (Array.isArray(obj.contacts)) return obj.contacts as Array<Record<string, unknown>>;
+    if (Array.isArray(obj.data)) return obj.data as Array<Record<string, unknown>>;
+    if (Array.isArray(obj.records)) return obj.records as Array<Record<string, unknown>>;
+  }
+  return [];
+}
+
+async function descobrirInstanciaAbertaEvolution(
+  baseUrl: string,
+  apiKey: string,
+  preferida: string
+): Promise<{ instancia: string; conectada: boolean }> {
+  try {
+    const resp = await fetchComTimeout(
+      `${baseUrl}/instance/fetchInstances`,
+      { method: 'GET', headers: { apikey: apiKey } },
+      12000
+    );
+    if (!resp.ok) return { instancia: preferida, conectada: true };
+    const lista = extrairArrayEvolution(await resp.json().catch(() => []));
+    const normalizadas = lista
+      .map((item) => {
+        const instObj = (item.instance && typeof item.instance === 'object'
+          ? (item.instance as Record<string, unknown>)
+          : item) as Record<string, unknown>;
+        const nome = String(instObj.instanceName || instObj.name || '').trim();
+        const state = String(
+          instObj.connectionStatus || instObj.state || instObj.status || ''
+        ).toLowerCase();
+        return { nome, aberta: state === 'open' || state === 'connected' };
+      })
+      .filter((x) => x.nome);
+
+    const prefObj = normalizadas.find((x) => x.nome === preferida && x.aberta);
+    if (prefObj) return { instancia: prefObj.nome, conectada: true };
+    const qualquerAberta = normalizadas.find((x) => x.aberta);
+    if (qualquerAberta) return { instancia: qualquerAberta.nome, conectada: true };
+    if (normalizadas.length > 0) return { instancia: preferida, conectada: false };
+    return { instancia: preferida, conectada: true };
+  } catch (err) {
+    console.warn('[whatsappEvolutionService] falha ao descobrir instância aberta:', err);
+    return { instancia: preferida, conectada: true };
+  }
+}
+
 export async function listarContatosWhatsAppEvolution(
   cfg: EvolutionEmpresaConfig
 ): Promise<{ ok: boolean; contatos: ContatoWhatsAppEvolution[]; msg: string }> {
@@ -496,38 +545,42 @@ export async function listarContatosWhatsAppEvolution(
   }
 
   try {
-    const resp = await fetchComTimeout(
-      `${baseUrl}/chat/findContacts/${encodeURIComponent(instance)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', apikey: apiKey },
-        body: JSON.stringify({ where: {} })
-      },
-      18000
-    );
-    if (!resp.ok) {
+    await acordarEvolutionServer(baseUrl);
+    const descoberta = await descobrirInstanciaAbertaEvolution(baseUrl, apiKey, instance);
+    if (!descoberta.conectada) {
       return {
         ok: false,
         contatos: [],
-        msg: `Não foi possível listar contatos da instância ${instance} (HTTP ${resp.status}).`
+        msg: 'Nenhuma instância WhatsApp conectada na Evolution API. Leia o QR Code em Configurações ou use "Importar .vcf".'
       };
     }
+    const instAlvo = descoberta.instancia;
 
-    const raw = (await resp.json().catch(() => [])) as Array<{
-      id?: string;
-      remoteJid?: string;
-      pushName?: string;
-      name?: string;
-    }>;
-    if (!Array.isArray(raw)) {
-      return { ok: true, contatos: [], msg: 'Nenhum contato retornado pela Evolution API.' };
+    const buscarEndpoint = async (endpoint: string): Promise<Array<Record<string, unknown>>> => {
+      const resp = await fetchComTimeout(
+        `${baseUrl}${endpoint}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', apikey: apiKey },
+          body: JSON.stringify({ where: {} })
+        },
+        18000
+      );
+      if (!resp.ok) return [];
+      const json = await resp.json().catch(() => []);
+      return extrairArrayEvolution(json);
+    };
+
+    let raw = await buscarEndpoint(`/chat/findContacts/${encodeURIComponent(instAlvo)}`);
+    if (raw.length === 0) {
+      raw = await buscarEndpoint(`/chat/findChats/${encodeURIComponent(instAlvo)}`);
     }
 
     const vistos = new Set<string>();
     const contatos: ContatoWhatsAppEvolution[] = [];
     for (const item of raw) {
       const jid = String(item.remoteJid || item.id || '').trim();
-      if (!jid || jid.endsWith('@g.us') || jid.includes('status@broadcast')) continue;
+      if (!jid || jid.endsWith('@g.us') || jid.includes('status@broadcast') || jid.includes('@lid')) continue;
       const numero = normalizarTelefoneWhatsAppBr(jid.split('@')[0] || '');
       if (numero.length < 10 || vistos.has(numero)) continue;
       vistos.add(numero);
@@ -544,7 +597,10 @@ export async function listarContatosWhatsAppEvolution(
     return {
       ok: true,
       contatos,
-      msg: `${contatos.length} contato(s) carregado(s) do WhatsApp.`
+      msg:
+        contatos.length > 0
+          ? `${contatos.length} contato(s) carregado(s) do WhatsApp (${instAlvo}).`
+          : `Instância "${instAlvo}" conectada, mas nenhum contato retornado pela Evolution API.`
     };
   } catch (err) {
     console.warn('[whatsappEvolutionService] Falha ao listar contatos Evolution:', err);

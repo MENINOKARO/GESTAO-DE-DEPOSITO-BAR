@@ -104,7 +104,7 @@ export async function notificarMotoboyDespachoWhatsApp(
   const numero = digits.startsWith('55') ? digits : `55${digits}`;
 
   const obsTxt = String(pedido.observacoes || '');
-  const matchMaps = obsTxt.match(/https?:\/\/(?:maps\.google\.com|www\.google\.com\/maps|maps\.app\.goo\.gl)\S+/i);
+  const matchMaps = obsTxt.match(/https?:\/\/(?:maps\.google\.com|www\.google\.com\/maps|maps\.app\.goo\.gl|goo\.gl\/maps)\S+/i);
   const linkMaps = matchMaps?.[0]
     ? matchMaps[0]
     : pedido.endereco

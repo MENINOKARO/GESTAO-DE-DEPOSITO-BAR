@@ -43,6 +43,7 @@ export function MasterConviteWhatsAppModal({ aberto, onFechar, m }: Props) {
   const { sessao, dados, cfgMaster, onNotify } = m;
   const [contatos, setContatos] = useState<ContatoWhatsAppEvolution[]>([]);
   const [carregando, setCarregando] = useState(false);
+  const [statusEvoMsg, setStatusEvoMsg] = useState('');
   const [busca, setBusca] = useState('');
   const [selecionado, setSelecionado] = useState<ContatoWhatsAppEvolution | null>(null);
   const [nomeManual, setNomeManual] = useState('');
@@ -75,13 +76,15 @@ export function MasterConviteWhatsAppModal({ aberto, onFechar, m }: Props) {
         apiKey: keyEvo
       });
       if (res.ok) {
+        setStatusEvoMsg(res.contatos.length === 0 ? res.msg : '');
         setContatos((prev) => {
           const extras = prev.filter((c) => c.origem !== 'EVOLUTION');
           return [...res.contatos, ...extras];
         });
         if (!silencioso) onNotify(res.msg, res.contatos.length > 0 ? 'success' : 'info');
-      } else if (!silencioso) {
-        onNotify(res.msg, 'warning');
+      } else {
+        setStatusEvoMsg(res.msg);
+        if (!silencioso) onNotify(res.msg, 'warning');
       }
     } finally {
       setCarregando(false);
@@ -189,6 +192,21 @@ export function MasterConviteWhatsAppModal({ aberto, onFechar, m }: Props) {
             onChange={(e) => void importarArquivoVcf(e.target.files?.[0] || null)}
           />
         </div>
+
+        {statusEvoMsg && (
+          <div
+            style={{
+              fontSize: 12,
+              color: '#fde68a',
+              background: 'rgba(251, 191, 36, 0.1)',
+              border: '1px solid rgba(251, 191, 36, 0.35)',
+              borderRadius: 8,
+              padding: '6px 10px'
+            }}
+          >
+            {statusEvoMsg}
+          </div>
+        )}
 
         <div style={{ position: 'relative' }}>
           <Search size={14} style={{ position: 'absolute', left: 10, top: 11, color: 'var(--text-muted)' }} />

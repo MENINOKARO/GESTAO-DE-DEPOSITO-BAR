@@ -49,6 +49,7 @@ export function useDelivery({
   const [cliente, setCliente] = useState('');
   const [telefone, setTelefone] = useState('');
   const [endereco, setEndereco] = useState('');
+  const [localizacaoUrl, setLocalizacaoUrl] = useState('');
   const [referencia, setReferencia] = useState('');
   const [taxaEntrega, setTaxaEntrega] = useState(taxaPadraoStr);
   const [formaPgto, setFormaPgto] = useState<FormaPagamento>('Dinheiro');
@@ -96,6 +97,26 @@ export function useDelivery({
       if (encontrado.endereco) setEndereco(encontrado.endereco);
       if (encontrado.observacao) setReferencia(encontrado.observacao);
     }
+  }
+
+  function handleCapturarGpsAtual() {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      onNotify('Geolocalização não disponível neste navegador/dispositivo.', 'warning');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude.toFixed(6);
+        const lng = pos.coords.longitude.toFixed(6);
+        setLocalizacaoUrl(`https://www.google.com/maps?q=${lat},${lng}`);
+        onNotify('Localização GPS capturada com sucesso!', 'success');
+      },
+      (err) => {
+        console.warn('[useDelivery] erro ao capturar GPS:', err);
+        onNotify('Não foi possível obter a localização GPS. Cole o link do Google Maps manualmente.', 'warning');
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
   }
 
   const totalItens = itens.reduce((acc, i) => acc + i.quantidade * i.produto.preco_venda, 0);
@@ -199,7 +220,11 @@ export function useDelivery({
       }
     }
 
-    const obsFinal = [referencia.trim() ? `Ref: ${referencia.trim()}` : '', observacoes.trim()]
+    const obsFinal = [
+      referencia.trim() ? `Ref: ${referencia.trim()}` : '',
+      localizacaoUrl.trim() ? `Maps: ${localizacaoUrl.trim()}` : '',
+      observacoes.trim()
+    ]
       .filter(Boolean)
       .join(' | ');
 
@@ -224,6 +249,7 @@ export function useDelivery({
         setCliente('');
         setTelefone('');
         setEndereco('');
+        setLocalizacaoUrl('');
         setReferencia('');
         setEntregador('');
         setTaxaEntrega(taxaPadraoStr);
@@ -281,7 +307,7 @@ export function useDelivery({
   }
 
   return {
-    sessao, pedidos, produtos, clientes, motoboys, permitirEstoqueNegativo, onIrAba, onNotify, onAtualizar, secaoAtiva, setSecaoAtiva, autoPrint, setAutoPrint, cliente, setCliente, telefone, setTelefone, endereco, setEndereco, referencia, setReferencia, taxaEntrega, setTaxaEntrega, formaPgto, setFormaPgto, descontoDinheiroInput, setDescontoDinheiroInput, limiteDescontoDinheiro, descontoInfoDelivery, entregador, setEntregador, observacoes, setObservacoes, itens, setItens, filtroFila, setFiltroFila, modalClienteAberto, setModalClienteAberto, isDonoOuAdmin, pedidoDespachar, setPedidoDespachar, entregadorDespacho, setEntregadorDespacho, pixMapa, setPixMapa, busy, setBusy, produtosOrdenados, handleSelecionarCliente, totalItens, totalPedido, pedidosPendentes, pedidosExibidos, adicionarProdutoDelivery, alterarQtdItemDelivery, removerItemDelivery, handleCriarPedido, handleMudarStatus
+    sessao, pedidos, produtos, clientes, motoboys, permitirEstoqueNegativo, onIrAba, onNotify, onAtualizar, secaoAtiva, setSecaoAtiva, autoPrint, setAutoPrint, cliente, setCliente, telefone, setTelefone, endereco, setEndereco, localizacaoUrl, setLocalizacaoUrl, handleCapturarGpsAtual, referencia, setReferencia, taxaEntrega, setTaxaEntrega, formaPgto, setFormaPgto, descontoDinheiroInput, setDescontoDinheiroInput, limiteDescontoDinheiro, descontoInfoDelivery, entregador, setEntregador, observacoes, setObservacoes, itens, setItens, filtroFila, setFiltroFila, modalClienteAberto, setModalClienteAberto, isDonoOuAdmin, pedidoDespachar, setPedidoDespachar, entregadorDespacho, setEntregadorDespacho, pixMapa, setPixMapa, busy, setBusy, produtosOrdenados, handleSelecionarCliente, totalItens, totalPedido, pedidosPendentes, pedidosExibidos, adicionarProdutoDelivery, alterarQtdItemDelivery, removerItemDelivery, handleCriarPedido, handleMudarStatus
   };
 }
 export type DeliveryState = ReturnType<typeof useDelivery>;

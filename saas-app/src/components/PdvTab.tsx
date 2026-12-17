@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ClipboardList,
@@ -21,6 +21,7 @@ import type {
 } from '../types/domain';
 import {
   abrirComandaComItens,
+  carregarMesasUnidadeLocal,
   registrarPagamentoParcialComanda,
   registrarVendaPdv
 } from '../services/dataRepository';
@@ -64,6 +65,7 @@ export function PdvTab({
   sessao,
   empresa,
   produtos,
+  comandas,
   clientes,
   permitirEstoqueNegativo,
   onIrAba,
@@ -75,6 +77,11 @@ export function PdvTab({
   const [formaPgto, setFormaPgto] = useState<FormaPagamento>('Dinheiro');
   const [valorRecebidoDinheiro, setValorRecebidoDinheiro] = useState('');
   const [clienteNome, setClienteNome] = useState('');
+  const [mesaSelecionada, setMesaSelecionada] = useState('');
+  const mesasUnidade = useMemo(
+    () => carregarMesasUnidadeLocal(sessao.unidadeAtivaId),
+    [sessao.unidadeAtivaId]
+  );
   const [modalClienteAberto, setModalClienteAberto] = useState(false);
   const [modalFecharVendaAberto, setModalFecharVendaAberto] = useState(false);
   const [processando, setProcessando] = useState(false);
@@ -86,6 +93,16 @@ export function PdvTab({
   ) || 0;
 
   const buscaInputRef = useRef<HTMLInputElement | null>(null);
+
+  const mapaMesasOcupadas = useMemo(() => {
+    const mapa = new Map<string, Comanda>();
+    for (const c of comandas) {
+      if (c.status === 'PAGA' || c.status === 'CANCELADA') continue;
+      const m = String(c.mesa || '').trim().toLowerCase();
+      if (m) mapa.set(m, c);
+    }
+    return mapa;
+  }, [comandas]);
 
   const totalCarrinho = carrinho.reduce(
     (acc, item) => acc + item.quantidade * item.produto.preco_venda,
@@ -215,16 +232,18 @@ export function PdvTab({
 
     setProcessando(true);
     try {
+      const nomeBase = clienteNome.trim() || 'Consumidor Final (Balcão)';
+      const nomeComMesa = mesaSelecionada ? `${nomeBase} (${mesaSelecionada})` : nomeBase;
       const res = await registrarVendaPdv(
         sessao,
         carrinho,
         formaPgto,
-        clienteNome.trim() || 'Consumidor Final (Balcão)',
+        nomeComMesa,
         permitirEstoqueNegativo,
         descontoInfoPdv.descontoPctAplicado
       );
       if (res.ok) {
-        const nomeCliFinal = clienteNome.trim() || 'Consumidor Final (Balcão)';
+        const nomeCliFinal = nomeComMesa;
         const itensExtrato = carrinho.map((it) => {
           const precoUnit = Number(it.produto.preco_venda) || 0;
           return {
@@ -267,6 +286,7 @@ export function PdvTab({
         setValorRecebidoDinheiro('');
         limparCarrinho();
         setClienteNome('');
+        setMesaSelecionada('');
         onNotify(res.msg, 'success');
         await onAtualizar();
       } else {
@@ -276,7 +296,7 @@ export function PdvTab({
       setProcessando(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [carrinho, formaPgto, clienteNome, permitirEstoqueNegativo, sessao, onAtualizar, onNotify]);
+  }, [carrinho, formaPgto, clienteNome, mesaSelecionada, permitirEstoqueNegativo, sessao, onAtualizar, onNotify]);
 
   useEffect(() => {
     function onF8() {
@@ -309,6 +329,14 @@ export function PdvTab({
     }
     if (!validarPreEstoqueCarrinho()) return;
 
+    if (mesaSelecionada) {
+      const ocupante = mapaMesasOcupadas.get(mesaSelecionada.trim().toLowerCase());
+      if (ocupante) {
+        onNotify(`A ${mesaSelecionada} já está ocupada por ${ocupante.cliente}.`, 'warning');
+        return;
+      }
+    }
+
     setProcessando(true);
     try {
       const nomeAlvo =
@@ -319,7 +347,8 @@ export function PdvTab({
         sessao,
         nomeAlvo,
         carrinho,
-        permitirEstoqueNegativo
+        permitirEstoqueNegativo,
+        mesaSelecionada
       );
       if (res.ok && res.comanda) {
         if (formaPgto === 'Dinheiro' && valorRecebidoNum > 0 && valorRecebidoNum < totalCarrinho - 0.009) {
@@ -337,6 +366,7 @@ export function PdvTab({
           );
           limparCarrinho();
           setClienteNome('');
+          setMesaSelecionada('');
           onNotify(resParc.ok ? resParc.msg : res.msg, 'success');
           await onAtualizar();
           onIrAba('comandas');
@@ -344,6 +374,7 @@ export function PdvTab({
         }
         limparCarrinho();
         setClienteNome('');
+        setMesaSelecionada('');
         onNotify(res.msg, 'success');
         await onAtualizar();
         onIrAba('comandas');
@@ -418,6 +449,29 @@ export function PdvTab({
               <UserPlus size={14} /> Novo
             </button>
           </div>
+        </div>
+
+        {/* 1.1 MESA (OPCIONAL — MESMO PADRÃO DA COMANDA BALCÃO) */}
+        <div>
+          <label className="field-label" htmlFor="pdvMesaSelect">
+            🪑 Mesa (opcional)
+          </label>
+          <select
+            id="pdvMesaSelect"
+            className="field-select"
+            value={mesaSelecionada}
+            onChange={(e) => setMesaSelecionada(e.target.value)}
+          >
+            <option value="">Sem mesa (Balcão)</option>
+            {mesasUnidade.map((m) => {
+              const ocupante = mapaMesasOcupadas.get(m.trim().toLowerCase());
+              return (
+                <option key={m} value={m} disabled={Boolean(ocupante)}>
+                  {ocupante ? `${m} — Ocupada (${ocupante.cliente})` : m}
+                </option>
+              );
+            })}
+          </select>
         </div>
 
         {carrinho.length === 0 ? (

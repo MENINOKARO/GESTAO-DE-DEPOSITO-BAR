@@ -33,6 +33,9 @@ export function NovoPedidoDeliveryModal({ d }: { d: DeliveryState }) {
     setTelefone,
     endereco,
     setEndereco,
+    localizacaoUrl,
+    setLocalizacaoUrl,
+    handleCapturarGpsAtual,
     referencia,
     setReferencia,
     taxaEntrega,
@@ -145,6 +148,30 @@ export function NovoPedidoDeliveryModal({ d }: { d: DeliveryState }) {
               onChange={(e) => setEndereco(formatarTextoInicialMaiuscula(e.target.value))}
               required
             />
+          </div>
+
+          {/* 3.1 LOCALIZAÇÃO / LINK GOOGLE MAPS (OPCIONAL) */}
+          <div>
+            <label className="field-label">Localização / Link Google Maps (opcional — vai para o motoboy)</label>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                type="url"
+                className="field-input"
+                placeholder="Cole o link do Google Maps (ex: https://maps.app.goo.gl/...)"
+                value={localizacaoUrl}
+                onChange={(e) => setLocalizacaoUrl(e.target.value)}
+                style={{ flex: 1 }}
+              />
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={handleCapturarGpsAtual}
+                title="Capturar localização GPS atual"
+                style={{ whiteSpace: 'nowrap' }}
+              >
+                📍 Usar GPS
+              </button>
+            </div>
           </div>
 
           {/* 4. TAXA, PAGAMENTO E ENTREGADOR (PROPORÇÃO EQUILIBRADA) */}

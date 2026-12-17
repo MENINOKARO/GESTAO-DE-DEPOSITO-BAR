@@ -1,5 +1,5 @@
 ﻿import { useState, type FormEvent } from 'react';
-import { Bike, CheckCircle2, MapPin, Plus, Send, Trash2, UserCheck, Users, X } from 'lucide-react';
+import { Bike, CheckCircle2, MapPin, Pencil, Plus, Send, Trash2, UserCheck, Users, X } from 'lucide-react';
 import type { DeliveryPedido, Empresa, Motoboy, SessaoAtiva } from '../types/domain';
 import {
   atualizarStatusDelivery,
@@ -36,12 +36,36 @@ export function MonitorDeliveryTab({
   const [cardMotoboyAtivo, setCardMotoboyAtivo] = useState<'em_rota' | 'cadastrados' | null>(null);
   const [modalCadastroAberto, setModalCadastroAberto] = useState(false);
 
-  // Cadastro de Motoboy
+  // Cadastro / Edição de Motoboy
+  const [editMotoboyId, setEditMotoboyId] = useState('');
   const [nome, setNome] = useState('');
   const [apelido, setApelido] = useState('');
   const [veiculo, setVeiculo] = useState('');
   const [placa, setPlaca] = useState('');
   const [telefone, setTelefone] = useState('');
+
+  function limparFormMotoboy() {
+    setEditMotoboyId('');
+    setNome('');
+    setApelido('');
+    setVeiculo('');
+    setPlaca('');
+    setTelefone('');
+  }
+
+  function iniciarEdicaoMotoboy(m: Motoboy) {
+    setEditMotoboyId(m.id);
+    setNome(m.nome || '');
+    setApelido(m.apelido || '');
+    setVeiculo(m.veiculo || '');
+    setPlaca(m.placa || '');
+    setTelefone(m.telefone || '');
+    if (somenteCadastro) {
+      setModalCadastroAberto(true);
+    } else {
+      setMostrarCadastro(true);
+    }
+  }
 
   // Pedidos disponíveis para entrega (mais antigos primeiro)
   const filaEntrega = [...pedidos]
@@ -61,6 +85,7 @@ export function MonitorDeliveryTab({
     setBusy(true);
     try {
       const res = await salvarMotoboyEmpresa(sessao, {
+        id: editMotoboyId || undefined,
         nome,
         apelido,
         veiculo,
@@ -70,11 +95,7 @@ export function MonitorDeliveryTab({
       });
       onNotify(res.msg, res.ok ? 'success' : 'error');
       if (res.ok) {
-        setNome('');
-        setApelido('');
-        setVeiculo('');
-        setPlaca('');
-        setTelefone('');
+        limparFormMotoboy();
         setModalCadastroAberto(false);
         await onAtualizar();
       }
@@ -171,7 +192,10 @@ export function MonitorDeliveryTab({
                 borderColor: 'rgba(16, 185, 129, 0.4)',
                 background: 'rgba(15, 23, 42, 0.55)'
               }}
-              onClick={() => setModalCadastroAberto(true)}
+              onClick={() => {
+                limparFormMotoboy();
+                setModalCadastroAberto(true);
+              }}
             >
               <div style={{ fontWeight: 800, fontSize: 14, color: '#6ee7b7' }}>➕ Cadastrar Motoboy</div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
@@ -246,44 +270,57 @@ export function MonitorDeliveryTab({
           <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             <h4 style={{ fontSize: 15 }}>👥 Motoboys Cadastrados ({motoboys.length})</h4>
             {motoboys.length > 0 ? (
-              <div className="table-wrap">
-                <table>
+              <div className="table-wrap" style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
                   <thead>
                     <tr>
-                      <th>ID</th>
-                      <th>Nome / Apelido</th>
-                      <th>Veículo</th>
-                      <th>Placa</th>
-                      <th>Telefone</th>
-                      <th style={{ textAlign: 'right' }}>Ação</th>
+                      <th style={{ padding: '10px 12px', textAlign: 'left', whiteSpace: 'nowrap' }}>ID</th>
+                      <th style={{ padding: '10px 12px', textAlign: 'left' }}>Nome / Apelido</th>
+                      <th style={{ padding: '10px 12px', textAlign: 'left' }}>Veículo</th>
+                      <th style={{ padding: '10px 12px', textAlign: 'left', whiteSpace: 'nowrap' }}>Placa</th>
+                      <th style={{ padding: '10px 12px', textAlign: 'left', whiteSpace: 'nowrap' }}>Telefone</th>
+                      <th style={{ padding: '10px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>Ações</th>
                     </tr>
                   </thead>
                   <tbody>
                     {motoboys.map((m) => (
-                      <tr key={m.id}>
-                        <td><code>{m.id}</code></td>
-                        <td><strong>{m.nome}</strong> {m.apelido ? `(${m.apelido})` : ''}</td>
-                        <td>{m.veiculo || '-'}</td>
-                        <td><code>{m.placa || '-'}</code></td>
-                        <td>{m.telefone}</td>
-                        <td style={{ textAlign: 'right' }}>
-                          <button
-                            type="button"
-                            className="btn btn-xs btn-danger"
-                            disabled={busy}
-                            onClick={async () => {
-                              setBusy(true);
-                              try {
-                                const r = await excluirMotoboyEmpresa(sessao, m.id);
-                                onNotify(r.msg, 'info');
-                                await onAtualizar();
-                              } finally {
-                                setBusy(false);
-                              }
-                            }}
-                          >
-                            <Trash2 size={12} />
-                          </button>
+                      <tr key={m.id} style={{ borderTop: '1px solid var(--border-subtle)' }}>
+                        <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}><code>{m.id}</code></td>
+                        <td style={{ padding: '10px 12px' }}><strong>{m.nome}</strong> {m.apelido ? `(${m.apelido})` : ''}</td>
+                        <td style={{ padding: '10px 12px' }}>{m.veiculo || '-'}</td>
+                        <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}><code>{m.placa || '-'}</code></td>
+                        <td style={{ padding: '10px 12px', whiteSpace: 'nowrap' }}>{m.telefone}</td>
+                        <td style={{ padding: '10px 12px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                          <div style={{ display: 'inline-flex', gap: 6 }}>
+                            <button
+                              type="button"
+                              className="btn btn-xs"
+                              title="Editar motoboy"
+                              disabled={busy}
+                              onClick={() => iniciarEdicaoMotoboy(m)}
+                            >
+                              <Pencil size={12} />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-xs btn-danger"
+                              title="Excluir motoboy"
+                              disabled={busy}
+                              onClick={async () => {
+                                setBusy(true);
+                                try {
+                                  const r = await excluirMotoboyEmpresa(sessao, m.id);
+                                  if (editMotoboyId === m.id) limparFormMotoboy();
+                                  onNotify(r.msg, 'info');
+                                  await onAtualizar();
+                                } finally {
+                                  setBusy(false);
+                                }
+                              }}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -302,8 +339,15 @@ export function MonitorDeliveryTab({
           <div className="modal-overlay">
             <div className="panel-card" style={{ maxWidth: 480, width: '100%', borderColor: 'var(--border-accent)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                <h4 style={{ fontSize: 16 }}>🛵 Cadastrar Motoboy</h4>
-                <button type="button" className="btn btn-xs" onClick={() => setModalCadastroAberto(false)}>
+                <h4 style={{ fontSize: 16 }}>{editMotoboyId ? '✏️ Editar Motoboy' : '🛵 Cadastrar Motoboy'}</h4>
+                <button
+                  type="button"
+                  className="btn btn-xs"
+                  onClick={() => {
+                    limparFormMotoboy();
+                    setModalCadastroAberto(false);
+                  }}
+                >
                   <X size={14} />
                 </button>
               </div>
@@ -333,11 +377,19 @@ export function MonitorDeliveryTab({
                   </div>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
-                  <button type="button" className="btn" onClick={() => setModalCadastroAberto(false)} disabled={busy}>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      limparFormMotoboy();
+                      setModalCadastroAberto(false);
+                    }}
+                    disabled={busy}
+                  >
                     Cancelar
                   </button>
                   <button type="submit" className="btn btn-success" disabled={busy}>
-                    <Plus size={14} /> Salvar Motoboy
+                    {editMotoboyId ? <><CheckCircle2 size={14} /> Salvar Alterações</> : <><Plus size={14} /> Salvar Motoboy</>}
                   </button>
                 </div>
               </form>
@@ -396,9 +448,16 @@ export function MonitorDeliveryTab({
               <label className="field-label">Telefone (WhatsApp) *</label>
               <input className="field-input" value={telefone} onChange={(e) => setTelefone(formatarTelefoneBr(e.target.value))} placeholder="(71) 99999-9999" required />
             </div>
-            <button type="submit" className="btn btn-success" disabled={busy}>
-              <Plus size={14} /> Salvar Motoboy
-            </button>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button type="submit" className="btn btn-success" disabled={busy}>
+                {editMotoboyId ? <><CheckCircle2 size={14} /> Salvar Alterações</> : <><Plus size={14} /> Salvar Motoboy</>}
+              </button>
+              {editMotoboyId && (
+                <button type="button" className="btn" onClick={limparFormMotoboy} disabled={busy}>
+                  Cancelar
+                </button>
+              )}
+            </div>
           </form>
 
           {motoboys.length > 0 && (
@@ -423,23 +482,36 @@ export function MonitorDeliveryTab({
                       <td><code>{m.placa || '-'}</code></td>
                       <td>{m.telefone}</td>
                       <td style={{ textAlign: 'right' }}>
-                        <button
-                          type="button"
-                          className="btn btn-xs btn-danger"
-                          disabled={busy}
-                          onClick={async () => {
-                            setBusy(true);
-                            try {
-                              const r = await excluirMotoboyEmpresa(sessao, m.id);
-                              onNotify(r.msg, 'info');
-                              await onAtualizar();
-                            } finally {
-                              setBusy(false);
-                            }
-                          }}
-                        >
-                          <Trash2 size={12} />
-                        </button>
+                        <div style={{ display: 'inline-flex', gap: 6 }}>
+                          <button
+                            type="button"
+                            className="btn btn-xs"
+                            title="Editar motoboy"
+                            disabled={busy}
+                            onClick={() => iniciarEdicaoMotoboy(m)}
+                          >
+                            <Pencil size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-xs btn-danger"
+                            title="Excluir motoboy"
+                            disabled={busy}
+                            onClick={async () => {
+                              setBusy(true);
+                              try {
+                                const r = await excluirMotoboyEmpresa(sessao, m.id);
+                                if (editMotoboyId === m.id) limparFormMotoboy();
+                                onNotify(r.msg, 'info');
+                                await onAtualizar();
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -456,7 +528,7 @@ export function MonitorDeliveryTab({
         <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <h4 style={{ fontSize: 15, color: '#fbbf24' }}>📦 Disponíveis para Entrega ({disponiveis.length})</h4>
           {disponiveis.map((ped) => {
-            const matchMaps = String(ped.observacoes || '').match(/https?:\/\/(?:maps\.google\.com|www\.google\.com\/maps|maps\.app\.goo\.gl)\S+/i);
+            const matchMaps = String(ped.observacoes || '').match(/https?:\/\/(?:maps\.google\.com|www\.google\.com\/maps|maps\.app\.goo\.gl|goo\.gl\/maps)\S+/i);
             return (
               <div
                 key={ped.id}
