@@ -1,6 +1,7 @@
 import {
   Minus,
   Plus,
+  Trash2,
   X
 } from 'lucide-react';
 import {
@@ -11,12 +12,14 @@ import {
 } from '../../hooks/useEstoque';
 import type { EstoqueState } from '../../hooks/useEstoque';
 import { ProdutoDisponibilidadeField } from './ProdutoDisponibilidadeField';
+import { ExcluirProdutoModal } from './ExcluirProdutoModal';
 
 export function ProdutoFormModal({ e }: { e: EstoqueState }) {
   const {
     produtos,
     podeEditar,
     isVendedor,
+    isDono,
     modalAberto,
     setModalAberto,
     modoNovo,
@@ -53,6 +56,8 @@ export function ProdutoFormModal({ e }: { e: EstoqueState }) {
     handleMargemChange,
     aplicarMargemRapida,
     handleSalvar,
+    handleSolicitarExclusaoProduto,
+    excluindoProduto,
     handleAplicarAjusteSaldoModal,
     novoSaldoPreview,
     custoNum,
@@ -322,20 +327,35 @@ export function ProdutoFormModal({ e }: { e: EstoqueState }) {
                 )
               )}
 
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 8, paddingTop: 12, borderTop: '1px solid var(--border-subtle)' }}>
-                <button type="button" className="btn" onClick={() => setModalAberto(false)}>
-                  {podeEditar ? 'Cancelar' : 'Fechar'}
-                </button>
-                {podeEditar && (
-                  <button type="submit" className="btn btn-success" disabled={salvando}>
-                    {salvando ? 'Salvando...' : modoNovo ? '✨ Cadastrar Produto' : '💾 Salvar Alterações'}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 8, paddingTop: 12, borderTop: '1px solid var(--border-subtle)', flexWrap: 'wrap' }}>
+                <div>
+                  {!modoNovo && isDono && (
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      onClick={handleSolicitarExclusaoProduto}
+                      disabled={salvando || excluindoProduto}
+                    >
+                      <Trash2 size={14} /> Excluir Produto
+                    </button>
+                  )}
+                </div>
+                <div style={{ display: 'flex', gap: 8, marginLeft: 'auto' }}>
+                  <button type="button" className="btn" onClick={() => setModalAberto(false)}>
+                    {podeEditar ? 'Cancelar' : 'Fechar'}
                   </button>
-                )}
+                  {podeEditar && (
+                    <button type="submit" className="btn btn-success" disabled={salvando}>
+                      {salvando ? 'Salvando...' : modoNovo ? '✨ Cadastrar Produto' : '💾 Salvar Alterações'}
+                    </button>
+                  )}
+                </div>
               </div>
             </form>
           </div>
         </div>
       )}
+      <ExcluirProdutoModal e={e} />
     </>
   );
 }

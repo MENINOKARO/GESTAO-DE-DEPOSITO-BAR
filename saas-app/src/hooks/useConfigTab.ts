@@ -3,7 +3,7 @@ import QRCode from 'qrcode';
 import type { ConfigMasterSaas, PainelSnapshot, SessaoAtiva, StatusSync } from '../types/domain';
 import {
   criarNovaUnidade, obterConfigEvolutionEmpresa, obterConfigMasterSaasPublica,
-  obterUltimoChatTelegramEmpresa, salvarConfigEvolutionEmpresa,
+  obterUltimoChatTelegramEmpresa, obterWebappUrlSyncEmpresa, salvarConfigEvolutionEmpresa,
   salvarConfiguracoesEmpresa, vincularChatIdDonoAutomatico
 } from '../services/dataRepository';
 import { detectarChatIdTelegram, obterInfoBotTelegram, testarTelegramEmpresa } from '../services/telegramService';
@@ -541,10 +541,7 @@ export function useConfigTab({
   }
 
   async function handleSincronizarBridgeAgora() {
-    const urlAlvo =
-      webappUrl.trim() ||
-      extras?.webappUrl ||
-      (emp.id === 'EMP-MATRIZ-DEFAULT' || emp.tipo === 'MATRIZ' ? DEFAULT_GAS_WEBAPP_URL : '');
+    const urlAlvo = obterWebappUrlSyncEmpresa(sessao) || webappUrl.trim();
     if (!urlAlvo) {
       onNotify('Informe a URL do Bridge Apps Script / Telegram (WEBAPP_URL) primeiro.', 'warning');
       return;

@@ -16,7 +16,9 @@ import {
 import { enviarMensagemTelegram } from '../telegramService';
 import {
   DEFAULT_GAS_WEBAPP_URL,
-  dispararSyncPlanilhaBackground
+  dispararSyncItemPlanilhaBackground,
+  dispararSyncPlanilhaBackground,
+  type SheetItemSyncPayload
 } from '../sheetBridgeService';
 import { registrarErroOperacional } from '../loggerService';
 import {
@@ -35,9 +37,14 @@ export const CONFIG_EXTRAS_PREFIX = 'gn360_cfg_extras_';
 export const webappUrlCachePorEmpresa = new Map<string, string>();
 
 
+const LEGACY_GAS_WEBAPP_URLS = new Set([
+  'https://script.google.com/macros/s/AKfycbzsVlZgA_M9Xqf_VCmA57XHH3iEa_YHOo0-qfSNvl3F5Xrtiuf-9QJ_sm97atoPureH/exec'
+]);
+
 export function registrarWebappUrlEmpresa(empresaId: string, url: string): void {
-  if (url && url.trim()) {
-    webappUrlCachePorEmpresa.set(empresaId, url.trim());
+  const limpa = String(url || '').trim();
+  if (limpa && !LEGACY_GAS_WEBAPP_URLS.has(limpa)) {
+    webappUrlCachePorEmpresa.set(empresaId, limpa);
   }
 }
 
@@ -58,7 +65,12 @@ export function carregarConfigsExtrasLocal(empresaId: string): ConfigsSistemaExt
   try {
     const raw = localStorage.getItem(CONFIG_EXTRAS_PREFIX + empresaId);
     if (raw) {
-      return { ...defaults, ...(JSON.parse(raw) as Partial<ConfigsSistemaExtras>) };
+      const parsed = { ...defaults, ...(JSON.parse(raw) as Partial<ConfigsSistemaExtras>) };
+      if (parsed.webappUrl && LEGACY_GAS_WEBAPP_URLS.has(String(parsed.webappUrl).trim())) {
+        parsed.webappUrl = DEFAULT_GAS_WEBAPP_URL;
+        localStorage.setItem(CONFIG_EXTRAS_PREFIX + empresaId, JSON.stringify(parsed));
+      }
+      return parsed;
     }
   } catch (err) {
     registrarErroOperacional('dataRepository.carregarConfigsExtrasLocal', err, undefined, 'aviso');
@@ -79,13 +91,18 @@ export function salvarConfigsExtrasLocal(empresaId: string, extras: Partial<Conf
 
 export function obterWebappUrlSyncEmpresa(sessao: SessaoAtiva): string {
   const empId = sessao.unidadeAtivaId;
-  return (
-    webappUrlCachePorEmpresa.get(empId) ||
-    carregarConfigsExtrasLocal(empId).webappUrl ||
-    (empId === 'EMP-MATRIZ-DEFAULT' || sessao.empresa.tipo === 'MATRIZ'
+  const candidatos = [
+    webappUrlCachePorEmpresa.get(empId),
+    carregarConfigsExtrasLocal(empId).webappUrl,
+    empId === 'EMP-MATRIZ-DEFAULT' || sessao.empresa.tipo === 'MATRIZ'
       ? DEFAULT_GAS_WEBAPP_URL
-      : '')
-  );
+      : ''
+  ];
+  for (const cand of candidatos) {
+    const limpa = String(cand || '').trim();
+    if (limpa.startsWith('http') && !LEGACY_GAS_WEBAPP_URLS.has(limpa)) return limpa;
+  }
+  return '';
 }
 
 
@@ -106,6 +123,24 @@ export function notificarPlanilhaPosMutacao(sessao: SessaoAtiva): void {
       planilhaId ? { planilha_id: planilhaId } : undefined
     );
   }
+}
+
+export function notificarItemPlanilhaPosMutacao(
+  sessao: SessaoAtiva,
+  itemPayload: SheetItemSyncPayload
+): void {
+  if (sessao.modoBanco !== 'SUPABASE') return;
+  const url = obterWebappUrlSyncEmpresa(sessao);
+  if (!url) return;
+  lastAutoSyncSheetByEmpresa.set(sessao.unidadeAtivaId, Date.now());
+  const planilhaId = sessao.empresa?.planilha_espelho_id || undefined;
+  dispararSyncItemPlanilhaBackground(
+    url,
+    sessao.unidadeAtivaId,
+    itemPayload,
+    sessao.token,
+    planilhaId ? { planilha_id: planilhaId } : undefined
+  );
 }
 
 

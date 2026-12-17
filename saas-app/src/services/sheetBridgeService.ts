@@ -8,8 +8,27 @@ export type SheetSyncAction =
   | 'SYNC_SUPABASE_TO_SHEET'
   | 'SYNC_SHEET_TO_SUPABASE'
   | 'SYNC_BIDIRECTIONAL'
+  | 'SYNC_ITEM_PLANILHA'
   | 'INSTALAR_GATILHO'
   | 'CRIAR_PLANILHA_EMPRESA';
+
+export type SheetItemEntidade =
+  | 'produto'
+  | 'produto_saldo'
+  | 'cliente'
+  | 'caixa'
+  | 'conta_pagar'
+  | 'conta_receber'
+  | 'venda'
+  | 'comanda'
+  | 'delivery';
+
+export interface SheetItemSyncPayload {
+  entidade: SheetItemEntidade;
+  operacao: 'upsert' | 'delete';
+  itemId?: string;
+  dados: Record<string, unknown>;
+}
 
 const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
@@ -25,23 +44,36 @@ async function enviarPostBridge(
 
   try {
     const supaCfg = getSupabaseConfig();
-    await fetch(url, {
+    const payload = JSON.stringify({
+      action,
+      empresa_id: empresaId,
+      supabase_url: supaCfg.url || undefined,
+      supabase_key: supaCfg.anonKey || undefined,
+      session_token: sessionToken || undefined,
+      origem: 'WEB_SAAS_360',
+      ts: new Date().toISOString(),
+      ...(extraPayload || {})
+    });
+    const resp = await fetch(url, {
       method: 'POST',
-      mode: 'no-cors',
       headers: {
         'Content-Type': 'text/plain;charset=utf-8'
       },
-      body: JSON.stringify({
-        action,
-        empresa_id: empresaId,
-        supabase_url: supaCfg.url || undefined,
-        supabase_key: supaCfg.anonKey || undefined,
-        session_token: sessionToken || undefined,
-        origem: 'WEB_SAAS_360',
-        ts: new Date().toISOString(),
-        ...(extraPayload || {})
-      })
+      body: payload
     });
+    if (!resp.ok) {
+      console.warn('[sheetBridgeService] HTTP erro no Apps Script:', resp.status, action);
+      return false;
+    }
+    try {
+      const json = (await resp.json()) as { ok?: boolean; msg?: string };
+      if (json && json.ok === false) {
+        console.warn('[sheetBridgeService] Apps Script recusou ação:', action, json.msg);
+        return false;
+      }
+    } catch (parseErr) {
+      console.debug('[sheetBridgeService] resposta não-JSON do Apps Script:', parseErr);
+    }
     return true;
   } catch (err) {
     console.warn('[sheetBridgeService] falha ao acionar Apps Script:', err);
@@ -71,6 +103,38 @@ export function dispararSyncPlanilhaBackground(
     debounceTimers.delete(key);
     void enviarPostBridge(url, empresaId, action, sessionToken, extraPayload);
   }, 250);
+
+  debounceTimers.set(key, timer);
+}
+
+/**
+ * Dispara sincronização pontual de um único item alterado, sem consultar o Supabase.
+ */
+export function dispararSyncItemPlanilhaBackground(
+  webappUrl: string,
+  empresaId: string,
+  itemPayload: SheetItemSyncPayload,
+  sessionToken?: string,
+  extraPayload?: Record<string, unknown>
+): void {
+  const url = String(webappUrl || '').trim();
+  if (!url || !url.startsWith('http') || !empresaId) return;
+
+  const itemKey = String(itemPayload.itemId || itemPayload.dados?.id || itemPayload.dados?.nome || 'item');
+  const key = `${empresaId}:SYNC_ITEM_PLANILHA:${itemPayload.entidade}:${itemKey}`;
+  const timerAnterior = debounceTimers.get(key);
+  if (timerAnterior) clearTimeout(timerAnterior);
+
+  const timer = setTimeout(() => {
+    debounceTimers.delete(key);
+    void enviarPostBridge(url, empresaId, 'SYNC_ITEM_PLANILHA', sessionToken, {
+      ...(extraPayload || {}),
+      entidade: itemPayload.entidade,
+      operacao: itemPayload.operacao,
+      item_id: itemKey,
+      dados: itemPayload.dados
+    });
+  }, 200);
 
   debounceTimers.set(key, timer);
 }

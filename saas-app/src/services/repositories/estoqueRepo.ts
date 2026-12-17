@@ -19,6 +19,7 @@ import {
 } from './localDbSeed';
 import {
   obterWebappUrlSyncEmpresa,
+  notificarItemPlanilhaPosMutacao,
   notificarPlanilhaPosMutacao,
   getTenantSupabaseClient,
   lerChaveConfigSaas,
@@ -103,7 +104,12 @@ export async function salvarProduto(
       detalhes: `${registro.nome} (Preço: ${formatarMoeda(registro.preco_venda)}, Estoque: ${registro.estoque_atual})`,
       canal: 'WEB'
     });
-    notificarPlanilhaPosMutacao(sessao);
+    notificarItemPlanilhaPosMutacao(sessao, {
+      entidade: 'produto',
+      operacao: 'upsert',
+      itemId: registro.id,
+      dados: { ...registro, data_validade: dataValidade }
+    });
     return { ok: true, msg: `Produto "${registro.nome}" salvo com sucesso!` };
   }
 
@@ -144,7 +150,12 @@ export async function alternarAtivoProduto(
       .eq('id', produtoId)
       .eq('empresa_id', empId);
     if (error) return { ok: false, msg: error.message };
-    notificarPlanilhaPosMutacao(sessao);
+    notificarItemPlanilhaPosMutacao(sessao, {
+      entidade: 'produto_saldo',
+      operacao: 'upsert',
+      itemId: produtoId,
+      dados: { id: produtoId, ativo }
+    });
     return { ok: true, msg: ativo ? 'Produto reativado para venda!' : 'Produto pausado no cardápio.' };
   }
 
@@ -183,7 +194,12 @@ export async function ajustarQuantidadeEstoque(
       .eq('id', produtoId)
       .eq('empresa_id', empId);
     if (error) return { ok: false, msg: error.message };
-    notificarPlanilhaPosMutacao(sessao);
+    notificarItemPlanilhaPosMutacao(sessao, {
+      entidade: 'produto_saldo',
+      operacao: 'upsert',
+      itemId: produtoId,
+      dados: { id: produtoId, estoque_atual: qtd }
+    });
     return { ok: true, msg: 'Estoque atualizado!' };
   }
 
@@ -693,5 +709,121 @@ export async function recalcularValoresEstoque(
     ok: true,
     msg: `Recálculo concluído: ${atualizados} produto(s) atualizado(s). Patrimônio em venda: ${formatarMoeda(totalVenda)}.`
   };
+}
+
+export interface AvaliacaoExclusaoProduto {
+  permitido: boolean;
+  zerado: boolean;
+  vencido: boolean;
+  estoqueAtual: number;
+  motivo: 'ZERADO' | 'VENCIDO' | 'POSSUI_ESTOQUE';
+}
+
+export function avaliarExclusaoProduto(
+  produto: Pick<Produto, 'estoque_atual' | 'data_validade'>
+): AvaliacaoExclusaoProduto {
+  const estoqueAtual = Number(produto.estoque_atual) || 0;
+  const zerado = estoqueAtual <= 0;
+  let vencido = false;
+  if (produto.data_validade) {
+    const ms = new Date(`${produto.data_validade}T12:00:00`).getTime();
+    if (!Number.isNaN(ms)) {
+      vencido = Math.ceil((ms - Date.now()) / 86400000) <= 0;
+    }
+  }
+  const permitido = zerado || vencido;
+  const motivo: AvaliacaoExclusaoProduto['motivo'] = zerado
+    ? 'ZERADO'
+    : vencido
+    ? 'VENCIDO'
+    : 'POSSUI_ESTOQUE';
+  return { permitido, zerado, vencido, estoqueAtual, motivo };
+}
+
+export async function excluirProduto(
+  sessao: SessaoAtiva,
+  produto: Produto
+): Promise<{ ok: boolean; msg: string }> {
+  if (sessao.usuario.perfil !== 'DONO') {
+    return { ok: false, msg: 'Apenas o perfil Dono pode excluir produtos.' };
+  }
+
+  const avaliacao = avaliarExclusaoProduto(produto);
+  if (!avaliacao.permitido) {
+    return {
+      ok: false,
+      msg: `Este produto ainda possui ${avaliacao.estoqueAtual} unidade(s) em estoque e não está vencido.`
+    };
+  }
+
+  const empId = sessao.unidadeAtivaId;
+  const motivoTexto = avaliacao.zerado ? 'estoque zerado' : 'produto vencido';
+  const client = getTenantSupabaseClient(sessao);
+
+  if (client) {
+    const { error } = await client
+      .from('produtos')
+      .delete()
+      .eq('id', produto.id)
+      .eq('empresa_id', empId);
+    if (error) return { ok: false, msg: error.message };
+
+    try {
+      const keyVal = `PRODUTOS_VALIDADE_${empId.toUpperCase()}`;
+      const localKeyVal = `gn360_validades_${empId}`;
+      const mapaVal = await lerChaveConfigSaas<Record<string, string>>(client, keyVal, localKeyVal, {});
+      if (produto.id in mapaVal) {
+        delete mapaVal[produto.id];
+        await gravarChaveConfigSaas(client, keyVal, localKeyVal, mapaVal);
+      }
+    } catch (err) {
+      registrarErroOperacional('dataRepository.excluirProduto.validade', err, { empresaId: empId }, 'aviso');
+    }
+
+    try {
+      const keyDisp = `PRODUTOS_DISPONIBILIDADE_${empId.toUpperCase()}`;
+      const localKeyDisp = `gn360_produtos_disp_${empId}`;
+      const mapaDisp = await lerChaveConfigSaas<Record<string, DisponibilidadeProduto>>(
+        client,
+        keyDisp,
+        localKeyDisp,
+        {}
+      );
+      if (produto.id in mapaDisp) {
+        delete mapaDisp[produto.id];
+        await gravarChaveConfigSaas(client, keyDisp, localKeyDisp, mapaDisp);
+      }
+    } catch (err) {
+      registrarErroOperacional('dataRepository.excluirProduto.disponibilidade', err, { empresaId: empId }, 'aviso');
+    }
+
+    await client.from('auditoria_logs').insert({
+      id: gerarId('LOG'),
+      empresa_id: empId,
+      usuario: sessao.usuario.username,
+      acao: 'EXCLUSAO_PRODUTO',
+      detalhes: `${produto.nome} (${produto.id}) | Saldo: ${avaliacao.estoqueAtual} un | Motivo: ${motivoTexto}`,
+      canal: 'WEB'
+    });
+    notificarItemPlanilhaPosMutacao(sessao, {
+      entidade: 'produto',
+      operacao: 'delete',
+      itemId: produto.id,
+      dados: { id: produto.id, nome: produto.nome }
+    });
+    return { ok: true, msg: `Produto "${produto.nome}" excluído com sucesso (${motivoTexto}).` };
+  }
+
+  const db = loadLocalDb();
+  db.produtos = db.produtos.filter((p) => !(p.id === produto.id && p.empresa_id === empId));
+  appendLocalLog(
+    db,
+    empId,
+    sessao.usuario.username,
+    'EXCLUSAO_PRODUTO',
+    `${produto.nome} (${produto.id}) | Saldo: ${avaliacao.estoqueAtual} un | Motivo: ${motivoTexto}`
+  );
+  saveLocalDb(db);
+  return { ok: true, msg: `Produto "${produto.nome}" excluído com sucesso (${motivoTexto}).` };
 }
 

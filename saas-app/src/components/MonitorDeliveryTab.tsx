@@ -97,10 +97,10 @@ export function MonitorDeliveryTab({
       if (res.ok) {
         const notif = await notificarMotoboyDespachoWhatsApp(empresa, moto, ped);
         if (notif.ok && notif.viaApi) {
-          onNotify(`ðŸ›µ Pedido #${ped.pedido} expedido! WhatsApp enviado para ${nomeEntregador}.`, 'success');
+          onNotify(`🛵 Pedido #${ped.pedido} expedido! WhatsApp enviado para ${nomeEntregador}.`, 'success');
         } else if (notif.waUrl) {
           window.open(notif.waUrl, '_blank', 'noopener,noreferrer');
-          onNotify(`ðŸ›µ Pedido #${ped.pedido} expedido! Abrindo WhatsApp para ${nomeEntregador}.`, 'success');
+          onNotify(`🛵 Pedido #${ped.pedido} expedido! Abrindo WhatsApp para ${nomeEntregador}.`, 'success');
         } else {
           onNotify(res.msg, 'success');
         }
@@ -228,7 +228,7 @@ export function MonitorDeliveryTab({
                     🛵 {ped.entregador || 'Motoboy'} — Pedido #{ped.pedido || ped.id} ({ped.cliente})
                   </div>
                   <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                    ðŸ“ {ped.endereco || '-'} â€¢ Total: {formatarMoeda(ped.total)}
+                    📍  {ped.endereco || '-'} • Total: {formatarMoeda(ped.total)}
                   </div>
                 </div>
                 <span className="badge badge-purple">Abrir no Delivery →</span>
@@ -452,9 +452,9 @@ export function MonitorDeliveryTab({
 
       {!somenteCadastro && (
         <div className="grid-2">
-        {/* COLUNA 1: DISPONÃVEIS PARA EXPEDIÃ‡ÃƒO */}
+        {/* COLUNA 1: DISPONÍVEIS PARA EXPEDIÇÃO */}
         <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <h4 style={{ fontSize: 15, color: '#fbbf24' }}>ðŸ“¦ DisponÃ­veis para Entrega ({disponiveis.length})</h4>
+          <h4 style={{ fontSize: 15, color: '#fbbf24' }}>📦 Disponíveis para Entrega ({disponiveis.length})</h4>
           {disponiveis.map((ped) => {
             const matchMaps = String(ped.observacoes || '').match(/https?:\/\/(?:maps\.google\.com|www\.google\.com\/maps|maps\.app\.goo\.gl)\S+/i);
             return (
@@ -521,7 +521,7 @@ export function MonitorDeliveryTab({
 
         {/* COLUNA 2: EM ROTA COM MOTOBOY */}
         <div className="panel-card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <h4 style={{ fontSize: 15, color: '#38bdf8' }}>ðŸ›µ Em Rota de Entrega ({emRota.length})</h4>
+          <h4 style={{ fontSize: 15, color: '#38bdf8' }}>🛵 Em Rota de Entrega ({emRota.length})</h4>
           {emRota.map((ped) => (
             <div
               key={ped.id}
@@ -536,15 +536,15 @@ export function MonitorDeliveryTab({
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <strong style={{ fontSize: 14 }}>#{ped.pedido || ped.id} â€” {ped.cliente}</strong>
+                <strong style={{ fontSize: 14 }}>#{ped.pedido || ped.id} — {ped.cliente}</strong>
                 <span className="badge badge-purple">EM ROTA</span>
               </div>
               <div style={{ fontSize: 12.5, color: '#bae6fd' }}>
                 <UserCheck size={13} style={{ display: 'inline', marginRight: 4 }} />
-                Motoboy: <strong>{ped.entregador || 'Não informado'}</strong> ⬢ Taxa: {formatarMoeda(ped.taxa_entrega)}
+                Motoboy: <strong>{ped.entregador || 'Não informado'}</strong> • Taxa: {formatarMoeda(ped.taxa_entrega)}
               </div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                ðŸ“ {ped.endereco || '-'} â€¢ Total: <strong>{formatarMoeda(ped.total)}</strong> ({ped.forma_pagamento})
+                📍  {ped.endereco || '-'} • Total: <strong>{formatarMoeda(ped.total)}</strong> ({ped.forma_pagamento})
               </div>
               <div>
                 <button

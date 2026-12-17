@@ -2074,6 +2074,29 @@ function sincronizarSupabaseParaPlanilha(silencioso, ssOverride) {
         shProd.getRange(2, 9).setFormula('=G2*(1+H2)');
         shProd.getRange(2, 10).setFormula('=IF(E2>=I2; "✅ OK"; "🚨 BAIXA")');
       });
+
+      // Remove produtos excluídos no Supabase que ainda restaram em PRODUTOS / ESTOQUE
+      const idsSupaSet = new Set(produtosSupa.map(p => String(p.id || '').trim()).filter(Boolean));
+      const nomesSupaSet = new Set(produtosSupa.map(p => normalizarTextoChave(p.nome)).filter(Boolean));
+      const dProdAtual = shProd.getDataRange().getValues();
+      for (let r = dProdAtual.length; r >= 2; r--) {
+        const idRow = String(dProdAtual[r - 1][10] || '').trim();
+        const nomeRow = normalizarTextoChave(dProdAtual[r - 1][0]);
+        if (!nomeRow && !idRow) continue;
+        const existe = (idRow && idsSupaSet.has(idRow)) || (nomeRow && nomesSupaSet.has(nomeRow));
+        if (!existe) {
+          shProd.deleteRow(r);
+        }
+      }
+      if (shEst) {
+        const dEstAtual = shEst.getDataRange().getValues();
+        for (let r = dEstAtual.length; r >= 2; r--) {
+          const nomeRowE = normalizarTextoChave(dEstAtual[r - 1][0]);
+          if (nomeRowE && !nomesSupaSet.has(nomeRowE)) {
+            shEst.deleteRow(r);
+          }
+        }
+      }
     }
 
     // ------------------------------------------------------------------
@@ -3781,7 +3804,7 @@ function processarAcaoSyncWebApp(payload) {
       }
     }
 
-    if (empReq && empAtual && empReq !== empAtual && acao !== 'CRIAR_PLANILHA_EMPRESA' && acao !== 'PING' && acao !== 'SYNC_SUPABASE_TO_SHEET' && acao !== 'SYNC_SHEET_TO_SUPABASE' && acao !== 'SYNC_BIDIRECTIONAL') {
+    if (empReq && empAtual && empReq !== empAtual && acao !== 'CRIAR_PLANILHA_EMPRESA' && acao !== 'PING' && acao !== 'SYNC_SUPABASE_TO_SHEET' && acao !== 'SYNC_SHEET_TO_SUPABASE' && acao !== 'SYNC_BIDIRECTIONAL' && acao !== 'SYNC_ITEM_PLANILHA') {
       return ContentService.createTextOutput(
         JSON.stringify({
           ok: false,
@@ -3819,6 +3842,13 @@ function processarAcaoSyncWebApp(payload) {
         resultado = { ok: false, msg: 'Planilha espelho da empresa não encontrada.' };
       } else {
         resultado = sincronizarTudoBidirecional(true, ssAlvo);
+      }
+    } else if (acao === 'SYNC_ITEM_PLANILHA') {
+      const ssAlvo = obterPlanilhaAlvoWebApp_(payload, empReq || empAtual);
+      if (!ssAlvo) {
+        resultado = { ok: false, msg: 'Planilha espelho da empresa não encontrada.' };
+      } else {
+        resultado = sincronizarItemPlanilhaWebApp_(ssAlvo, payload);
       }
     } else if (acao === 'INSTALAR_GATILHO') {
       resultado = instalarGatilhoSyncSupabase(true);
@@ -3936,6 +3966,263 @@ function criarPlanilhaEmpresaWebApp(payload) {
     planilhaId: ss.getId(),
     spreadsheetUrl: ss.getUrl()
   };
+}
+
+function sincronizarItemPlanilhaWebApp_(ss, payload) {
+  const lock = LockService.getScriptLock();
+  const acquired = lock.tryLock(15000);
+  if (!acquired) {
+    return { ok: false, msg: 'Lock ocupado ao atualizar item na planilha.' };
+  }
+
+  try {
+    garantirEstruturaAbasPlanilhaEspelho_(ss);
+    const entidade = String(payload.entidade || '').trim();
+    const operacao = String(payload.operacao || 'upsert').trim();
+    const dados = payload.dados && typeof payload.dados === 'object' ? payload.dados : {};
+
+    if (entidade === 'produto' || entidade === 'produto_saldo') {
+      const shProd = ss.getSheetByName('PRODUTOS');
+      const shEst = ss.getSheetByName('ESTOQUE');
+      const idAlvo = String(dados.id || payload.item_id || '').trim();
+      const nomeAlvo = String(dados.nome || '').trim();
+      const nomeKey = normalizarTextoChave(nomeAlvo);
+
+      if (shProd) {
+        const dProd = shProd.getDataRange().getValues();
+        const rowsProdMatch = [];
+        for (let i = 1; i < dProd.length; i++) {
+          const idR = String(dProd[i][10] || '').trim();
+          const nomeR = normalizarTextoChave(dProd[i][0]);
+          if ((idAlvo && idR === idAlvo) || (nomeKey && nomeR === nomeKey)) {
+            rowsProdMatch.push(i + 1);
+          }
+        }
+
+        if (operacao === 'delete') {
+          for (let k = rowsProdMatch.length - 1; k >= 0; k--) {
+            shProd.deleteRow(rowsProdMatch[k]);
+          }
+        } else if (entidade === 'produto_saldo') {
+          const estAtual = Number(dados.estoque_atual) || 0;
+          if (rowsProdMatch.length > 0) {
+            shProd.getRange(rowsProdMatch[0], 12).setValue(estAtual);
+          }
+        } else {
+          const preco = Number(dados.preco_venda) || 0;
+          const minimo = Number(dados.estoque_minimo) || 0;
+          const custo = Number(dados.custo_medio) || 0;
+          const estAtual = Number(dados.estoque_atual) || 0;
+          const dataVal = String(dados.data_validade || '').trim();
+
+          if (rowsProdMatch.length > 0) {
+            const rowP = rowsProdMatch[0];
+            shProd.getRange(rowP, 1, 1, 7).setValues([[
+              nomeAlvo,
+              dados.categoria || 'Geral',
+              dados.marca || '',
+              dados.volume || '',
+              preco,
+              minimo,
+              custo
+            ]]);
+            if (idAlvo) shProd.getRange(rowP, 11).setValue(idAlvo);
+            shProd.getRange(rowP, 12).setValue(estAtual);
+            shProd.getRange(rowP, 13).setValue(dataVal);
+          } else {
+            shProd.insertRowBefore(2);
+            shProd.getRange(2, 1, 1, 13).setValues([[
+              nomeAlvo,
+              dados.categoria || 'Geral',
+              dados.marca || '',
+              dados.volume || '',
+              preco,
+              minimo,
+              custo,
+              '',
+              '',
+              '',
+              idAlvo,
+              estAtual,
+              dataVal
+            ]]);
+            if (shProd.getLastRow() >= 3) {
+              shProd.getRange(3, 1, 1, 13).copyTo(shProd.getRange(2, 1, 1, 13), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+            }
+            shProd.getRange(2, 8).setFormula('=IF(G2>0; (E2-G2)/G2; 0)');
+            shProd.getRange(2, 9).setFormula('=G2*(1+H2)');
+            shProd.getRange(2, 10).setFormula('=IF(E2>=I2; "✅ OK"; "🚨 BAIXA")');
+          }
+        }
+      }
+
+      if (shEst && nomeKey) {
+        const dEst = shEst.getDataRange().getValues();
+        const rowsEstMatch = [];
+        for (let i = 1; i < dEst.length; i++) {
+          if (normalizarTextoChave(dEst[i][0]) === nomeKey) {
+            rowsEstMatch.push(i + 1);
+          }
+        }
+        if (operacao === 'delete') {
+          for (let k = rowsEstMatch.length - 1; k >= 0; k--) {
+            shEst.deleteRow(rowsEstMatch[k]);
+          }
+        } else {
+          const estAtual = Number(dados.estoque_atual) || 0;
+          const minimo = Number(dados.estoque_minimo) || 0;
+          const statusEst = calcularStatusEstoquePadrao(estAtual, minimo);
+          if (rowsEstMatch.length > 0) {
+            shEst.getRange(rowsEstMatch[0], 2, 1, 3).setValues([[estAtual, minimo, statusEst]]);
+          } else if (entidade === 'produto') {
+            shEst.appendRow([nomeAlvo, estAtual, minimo, statusEst, '']);
+          }
+        }
+      }
+      return { ok: true, msg: `Item ${entidade} (${operacao}) sincronizado na planilha.` };
+    }
+
+    if (entidade === 'cliente') {
+      const shCli = ss.getSheetByName('CLIENTES');
+      if (shCli) {
+        const dCli = shCli.getDataRange().getValues();
+        const nomeAlvo = String(dados.nome || '').trim();
+        const nomeKey = normalizarTextoChave(nomeAlvo);
+        let rowC = -1;
+        for (let i = 1; i < dCli.length; i++) {
+          if (nomeKey && normalizarTextoChave(dCli[i][0]) === nomeKey) {
+            rowC = i + 1;
+            break;
+          }
+        }
+        if (operacao === 'delete' && rowC > 0) {
+          shCli.deleteRow(rowC);
+        } else if (operacao !== 'delete' && nomeAlvo) {
+          if (rowC > 0) {
+            shCli.getRange(rowC, 1, 1, 4).setValues([[
+              nomeAlvo,
+              dados.telefone || '',
+              dados.endereco || '',
+              Number(dados.limite_fiado) || 0
+            ]]);
+          } else {
+            shCli.appendRow([
+              nomeAlvo,
+              dados.telefone || '',
+              dados.endereco || '',
+              Number(dados.limite_fiado) || 0,
+              Number(dados.saldo_fiado) || 0,
+              dados.observacoes || ''
+            ]);
+          }
+        }
+      }
+      return { ok: true, msg: 'Cliente sincronizado incrementalmente.' };
+    }
+
+    if (entidade === 'caixa') {
+      const shCaixa = ss.getSheetByName('CAIXA');
+      if (shCaixa) {
+        const dtC = parseDataSeguraSheet(dados.data_hora);
+        const tNorm = String(dados.tipo || '').toUpperCase() === 'ENTRADA' ? 'Entrada' : 'Saída';
+        const formaC = String(dados.forma_pagamento || 'Dinheiro').trim();
+        const valorPlanilha = Number(dados.valor) || 0;
+        inserirLinhaNoTopoPlanilha(shCaixa, [
+          dtC,
+          tNorm,
+          valorPlanilha,
+          formaC,
+          dados.origem || 'Balcão',
+          dados.descricao || ''
+        ]);
+      }
+      return { ok: true, msg: 'Movimentação de caixa sincronizada incrementalmente.' };
+    }
+
+    if (entidade === 'conta_pagar') {
+      const shPag = ss.getSheetByName('CONTAS_A_PAGAR');
+      if (shPag && dados.id) {
+        const dP = shPag.getDataRange().getValues();
+        let rowP = -1;
+        for (let i = 1; i < dP.length; i++) {
+          if (String(dP[i][0] || '').trim() === String(dados.id).trim()) {
+            rowP = i + 1;
+            break;
+          }
+        }
+        const linha = [
+          dados.id,
+          dados.fornecedor || dados.descricao || 'Fornecedor',
+          Number(dados.valor) || 0,
+          dados.forma_pagamento || 'Boleto',
+          parseDataSeguraSheet(dados.vencimento),
+          dados.status || 'PENDENTE',
+          dados.data_pagamento ? parseDataSeguraSheet(dados.data_pagamento) : ''
+        ];
+        if (rowP > 0) {
+          shPag.getRange(rowP, 1, 1, 7).setValues([linha]);
+        } else {
+          inserirLinhaNoTopoPlanilha(shPag, linha);
+        }
+      }
+      return { ok: true, msg: 'Conta a pagar sincronizada incrementalmente.' };
+    }
+
+    if (entidade === 'conta_receber') {
+      const shRec = ss.getSheetByName('CONTAS_A_RECEBER');
+      if (shRec && dados.id) {
+        const dR = shRec.getDataRange().getValues();
+        let rowR = -1;
+        for (let i = 1; i < dR.length; i++) {
+          if (String(dR[i][0] || '').trim() === String(dados.id).trim()) {
+            rowR = i + 1;
+            break;
+          }
+        }
+        const quitado = dados.status === 'PAGO';
+        if (rowR > 0) {
+          shRec.getRange(rowR, 7).setValue(quitado ? 0 : Number(dados.valor) || 0);
+          shRec.getRange(rowR, 9).setValue(quitado ? 'QUITADO' : 'EM_ABERTO');
+        } else {
+          inserirLinhaNoTopoPlanilha(shRec, [
+            dados.id,
+            dados.origem || 'BALCAO',
+            dados.comanda_origem || dados.id,
+            dados.cliente || 'Cliente',
+            Number(dados.valor) || 0,
+            quitado ? Number(dados.valor) || 0 : 0,
+            quitado ? 0 : Number(dados.valor) || 0,
+            dados.forma_pagamento || 'FIADO',
+            quitado ? 'QUITADO' : 'EM_ABERTO',
+            parseDataSeguraSheet(dados.data)
+          ]);
+        }
+      }
+      return { ok: true, msg: 'Conta a receber sincronizada incrementalmente.' };
+    }
+
+    if (entidade === 'venda') {
+      const shVendas = ss.getSheetByName('VENDAS');
+      if (shVendas) {
+        inserirLinhaNoTopoPlanilha(shVendas, [
+          parseDataSeguraSheet(dados.data_hora),
+          dados.produto_nome || '',
+          Number(dados.quantidade) || 1,
+          Number(dados.valor_total) || 0,
+          dados.forma_pagamento || 'Dinheiro',
+          dados.origem || 'Balcão',
+          dados.referencia || ''
+        ]);
+      }
+      return { ok: true, msg: 'Venda sincronizada incrementalmente.' };
+    }
+
+    return { ok: true, msg: `Entidade ${entidade} ignorada sem consultar banco.` };
+  } catch (err) {
+    return { ok: false, msg: err && err.message ? err.message : String(err) };
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 function doPost(e) {

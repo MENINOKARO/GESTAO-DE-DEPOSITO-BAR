@@ -14,3 +14,4 @@ export * from './repositories/configEmpresaRepo';
 export * from './repositories/indicacoesSaasRepo';
 export * from './repositories/configMasterRepo';
 export * from './offlineReplayRunner';
+export { obterWebappUrlSyncEmpresa } from './repositories/sharedRepoHelpers';

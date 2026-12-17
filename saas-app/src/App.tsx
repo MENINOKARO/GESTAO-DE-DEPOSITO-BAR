@@ -37,6 +37,7 @@ import {
   obterDeliverySnapshotParcial,
   obterProdutosSnapshotParcial,
   obterSnapshotUnidade,
+  obterWebappUrlSyncEmpresa,
   recalcularValoresEstoque,
   recuperarSessaoLocal,
   registrarAcessoSuporteAdmin,
@@ -46,7 +47,7 @@ import {
   verificarSetupInicial
 } from './services/dataRepository';
 import { isSupabaseConfigured, setSupabaseTenantHeaders } from './services/supabaseClient';
-import { DEFAULT_GAS_WEBAPP_URL, dispararSyncPlanilhaImediata } from './services/sheetBridgeService';
+import { dispararSyncPlanilhaImediata } from './services/sheetBridgeService';
 import { localFolderService, salvarArquivoNaPastaLocal } from './services/localFolderService';
 import {
   getDriveMetaEmpresa,
@@ -350,30 +351,38 @@ export function App() {
   }
 
   async function handleSincronizarManual() {
-    if (!sessao) return;
-    const ehMatriz = sessao.unidadeAtivaId === 'EMP-MATRIZ-DEFAULT' || sessao.empresa.tipo === 'MATRIZ';
-    const urlBridge = snapshot?.configsExtras.webappUrl || (ehMatriz ? DEFAULT_GAS_WEBAPP_URL : '');
-    if (urlBridge) {
-      await dispararSyncPlanilhaImediata(
-        urlBridge,
-        sessao.unidadeAtivaId,
-        'SYNC_BIDIRECTIONAL',
-        sessao.token,
-        sessao.empresa?.planilha_espelho_id ? { planilha_id: sessao.empresa.planilha_espelho_id } : undefined
-      );
-      await new Promise((r) => setTimeout(r, 1500));
+    if (!sessao || sincronizando) return;
+    setSincronizando(true);
+    try {
+      const urlBridge = obterWebappUrlSyncEmpresa(sessao);
+      let syncPlanilhaOk = true;
+      if (urlBridge) {
+        syncPlanilhaOk = await dispararSyncPlanilhaImediata(
+          urlBridge,
+          sessao.unidadeAtivaId,
+          'SYNC_SUPABASE_TO_SHEET',
+          sessao.token,
+          sessao.empresa?.planilha_espelho_id ? { planilha_id: sessao.empresa.planilha_espelho_id } : undefined
+        );
+      }
+      await carregarDados(sessao);
+      setStatusSync((prev) => ({
+        ...prev,
+        ultimaSincronizacao: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+      }));
+      if (urlBridge && !syncPlanilhaOk) {
+        notify('Painel atualizado, mas o Bridge da Planilha Google não respondeu.', 'warning');
+      } else {
+        notify(
+          urlBridge
+            ? 'Planilha Google, Supabase e Painel 360° sincronizados!'
+            : 'Dados do painel sincronizados!',
+          'success'
+        );
+      }
+    } finally {
+      setSincronizando(false);
     }
-    await carregarDados(sessao);
-    setStatusSync((prev) => ({
-      ...prev,
-      ultimaSincronizacao: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-    }));
-    notify(
-      urlBridge
-        ? 'Planilha Google, Supabase e Painel 360° sincronizados!'
-        : 'Dados do painel sincronizados!',
-      'success'
-    );
   }
 
   async function handleRecalcularEstoqueCentral() {
