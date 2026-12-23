@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'saas-app/**'
+      - '.github/workflows/deploy-hostinger.yml'
   workflow_dispatch:
 
 jobs:
@@ -65,4 +66,5 @@ jobs:
           password: ${{ secrets.HOSTINGER_FTP_PASSWORD }}
           local-dir: ./saas-app/dist/
           server-dir: ./
+          timeout: 120000
           dangerous-clean-slate: false
