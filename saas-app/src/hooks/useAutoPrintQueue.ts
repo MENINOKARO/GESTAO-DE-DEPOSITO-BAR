@@ -6,6 +6,10 @@ import {
   reconectarImpressoraBluetoothSalva,
   type PrintPreviewPayload
 } from '../services/thermalPrintService';
+import {
+  notificarNovoPedidoDelivery,
+  solicitarPermissaoNotificacaoDelivery
+} from '../services/deliveryNotificationService';
 import { beep } from '../utils/soundFeedback';
 
 interface UseAutoPrintQueueParams {
@@ -24,9 +28,10 @@ export function useAutoPrintQueue({
   useEffect(() => {
     if (!sessao) return;
     void reconectarImpressoraBluetoothSalva();
+    void solicitarPermissaoNotificacaoDelivery();
   }, [sessao]);
 
-  // Auto-impressão global de novos pedidos Delivery (funciona em qualquer aba)
+  // Auto-impressão e notificação push global de novos pedidos Delivery (funciona em qualquer aba)
   useEffect(() => {
     if (!snapshot || !sessao) {
       seenDeliveryIdsRef.current = null;
@@ -37,12 +42,14 @@ export function useAutoPrintQueue({
       seenDeliveryIdsRef.current = idsAtuais;
       return;
     }
-    if (getAutoPrintDeliveryEmpresa(sessao.unidadeAtivaId)) {
-      const novos = (snapshot.delivery || []).filter(
-        (p) => !seenDeliveryIdsRef.current!.has(p.id) && p.status === 'PENDENTE'
-      );
-      for (const novo of novos) {
-        beep();
+    const novos = (snapshot.delivery || []).filter(
+      (p) => !seenDeliveryIdsRef.current!.has(p.id) && p.status === 'PENDENTE'
+    );
+    const autoPrintAtivo = getAutoPrintDeliveryEmpresa(sessao.unidadeAtivaId);
+    for (const novo of novos) {
+      beep();
+      void notificarNovoPedidoDelivery(novo, snapshot.empresa);
+      if (autoPrintAtivo) {
         imprimirCupomTermicoDelivery(novo, snapshot.empresa);
       }
     }

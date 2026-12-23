@@ -5,8 +5,10 @@ import {
   criarEmpresaPeloAdmin,
   criarUsuarioEquipe,
   editarUsuarioEquipe,
+  obterContagemIndicacoesMapa,
   obterCreditosIndicacaoMapa,
   obterModoCobrancaEmpresa,
+  type ContagemIndicacoesEmpresa,
   excluirEmpresaAdmin,
   obterDadosMasterSaasAdmin,
   registrarFaturaSaasAdmin,
@@ -15,6 +17,7 @@ import {
   solicitarCodigoSuporteAdmin
 } from '../services/dataRepository';
 import { enviarMensagemTelegram } from '../services/telegramService';
+import { enviarMensagemWhatsAppEvolution, normalizarTelefoneWhatsAppBr } from '../services/whatsappEvolutionService';
 import { getSupabaseConfig } from '../services/supabaseClient';
 import { getGoogleClientId } from '../services/googleDriveMirrorService';
 import type {
@@ -128,17 +131,20 @@ export function useAdminMaster({ sessao, onNotify, onSessaoAtualizada, onAcessar
   const [infraSupaKey, setInfraSupaKey] = useState(() => getSupabaseConfig().anonKey);
   const [infraGoogleId, setInfraGoogleId] = useState(() => getGoogleClientId());
   const [creditosIndicacao, setCreditosIndicacao] = useState<Record<string, number>>({});
+  const [contagemIndicacoes, setContagemIndicacoes] = useState<Record<string, ContagemIndicacoesEmpresa>>({});
 
   const carregar = useCallback(async () => {
     setLoading(true);
     try {
-      const [snap, credMapa] = await Promise.all([
+      const [snap, credMapa, contMapa] = await Promise.all([
         obterDadosMasterSaasAdmin(sessao),
-        obterCreditosIndicacaoMapa()
+        obterCreditosIndicacaoMapa(sessao),
+        obterContagemIndicacoesMapa(sessao)
       ]);
       setDados(snap);
       setCfgMaster(snap.configMaster);
       setCreditosIndicacao(credMapa);
+      setContagemIndicacoes(contMapa);
       if (!fatEmpId && snap.empresas.length > 0) {
         const primeira = snap.empresas[0];
         setFatEmpId(primeira.id);
@@ -301,17 +307,39 @@ export function useAdminMaster({ sessao, onNotify, onSessaoAtualizada, onAcessar
     }
   }
 
-  function abrirWhatsAppEmpresa(emp: Empresa, textoCustom?: string) {
-    const fone = String(emp.telefone || '').replace(/\D/g, '');
-    if (!fone) {
+  async function enviarOuAbrirWhatsAppEmpresa(emp: Empresa, texto: string) {
+    const numero = normalizarTelefoneWhatsAppBr(emp.telefone || '');
+    if (numero.length < 10) {
       onNotify(`A empresa "${emp.nome}" não tem telefone/WhatsApp cadastrado.`, 'warning');
       return;
     }
-    const numero = fone.startsWith('55') ? fone : `55${fone}`;
-    const url = textoCustom
-      ? `https://wa.me/${numero}?text=${encodeURIComponent(textoCustom)}`
-      : `https://wa.me/${numero}`;
-    window.open(url, '_blank', 'noopener,noreferrer');
+    const urlEvo = String(cfgMaster.evolution_api_url || '').trim();
+    const keyEvo = String(cfgMaster.evolution_api_key || '').trim();
+    const instEvo = String(cfgMaster.evolution_instancia_padrao || 'mk-gestao').trim();
+    if (urlEvo && keyEvo && instEvo) {
+      const env = await enviarMensagemWhatsAppEvolution({ url: urlEvo, instance: instEvo, apiKey: keyEvo }, numero, texto);
+      if (env.ok) {
+        onNotify(`WhatsApp enviado para ${emp.dono_nome || emp.nome}!`, 'success');
+        return;
+      }
+    }
+    window.open(`https://wa.me/${numero}?text=${encodeURIComponent(texto)}`, '_blank', 'noopener,noreferrer');
+    onNotify(`Abrindo WhatsApp Web para ${emp.dono_nome || emp.nome}.`, 'info');
+  }
+
+  async function abrirWhatsAppEmpresa(emp: Empresa, textoCustom?: string) {
+    if (textoCustom && textoCustom.trim()) {
+      await enviarOuAbrirWhatsAppEmpresa(emp, textoCustom.trim());
+      return;
+    }
+    const fone = normalizarTelefoneWhatsAppBr(emp.telefone || '');
+    if (fone.length < 10) {
+      onNotify(`A empresa "${emp.nome}" não tem telefone/WhatsApp cadastrado.`, 'warning');
+      return;
+    }
+    const msg = window.prompt(`Enviar mensagem no WhatsApp para ${emp.dono_nome || emp.nome}:`);
+    if (!msg || !msg.trim()) return;
+    await enviarOuAbrirWhatsAppEmpresa(emp, `💬 *Suporte MK Gestão 360°*\n${msg.trim()}`);
   }
 
   async function conversarTelegramEmpresa(emp: Empresa) {
@@ -651,7 +679,7 @@ export function useAdminMaster({ sessao, onNotify, onSessaoAtualizada, onAcessar
   }
 
   return {
-    sessao, onNotify, onSessaoAtualizada, onAcessarUnidadeSuporte, subAba, setSubAba, loading, busy, setBusy, dados, buscaEmp, setBuscaEmp, filtroStatus, setFiltroStatus, empEditando, setEmpEditando, editPlano, setEditPlano, editStatus, setEditStatus, editValidoAte, setEditValidoAte, modalNovaEmp, setModalNovaEmp, novaEmpNome, setNovaEmpNome, novaEmpDono, setNovaEmpDono, novaEmpCnpj, setNovaEmpCnpj, novaEmpTel, setNovaEmpTel, novaEmpCidade, setNovaEmpCidade, novaEmpPlano, setNovaEmpPlano, novaEmpStatus, setNovaEmpStatus, novaEmpValidoAte, setNovaEmpValidoAte, novaEmpUser, setNovaEmpUser, novaEmpEmail, setNovaEmpEmail, novaEmpSenha, setNovaEmpSenha, suporteAlvo, setSuporteAlvo, setSuporteCodigoEsperado, suporteExpiraEm, suporteCodigoDigitado, setSuporteCodigoDigitado, buscaUsr, setBuscaUsr, filtroEmpUsr, setFiltroEmpUsr, modalNovoUsr, setModalNovoUsr, novoUsrEmpId, setNovoUsrEmpId, novoUsrUsername, setNovoUsrUsername, novoUsrNome, setNovoUsrNome, novoUsrEmail, setNovoUsrEmail, novoUsrPerfil, setNovoUsrPerfil, novoUsrSenha, setNovoUsrSenha, usrEditando, setUsrEditando, editUsrNome, setEditUsrNome, editUsrUsername, setEditUsrUsername, editUsrEmail, setEditUsrEmail, editUsrPerfil, setEditUsrPerfil, editUsrSenha, setEditUsrSenha, filtroComprovante, setFiltroComprovante, comprovanteAnexoModal, setComprovanteAnexoModal, fatEmpId, setFatEmpId, fatValor, setFatValor, fatForma, setFatForma, fatRef, setFatRef, fatRenovar30, setFatRenovar30, admUsername, setAdmUsername, admNome, setAdmNome, admEmail, setAdmEmail, admSenha, setAdmSenha, cfgMaster, setCfgMaster, infraSupaUrl, setInfraSupaUrl, infraSupaKey, setInfraSupaKey, infraGoogleId, setInfraGoogleId, creditosIndicacao, carregar, kpis, empresasVencendo, empresasFiltradas, usuariosFiltrados, mapaEmpresas, handleRenovarRapido, handleExcluirEmpresa, abrirWhatsAppEmpresa, conversarTelegramEmpresa, enviarLembreteTelegramEmpresa, gerarRelatorioMasterSnapshot, handleAlternarBloqueioEmp, handleIniciarSuporte, handleConfirmarCodigoSuporte, handleSalvarLicencaModal, handleCriarEmpresaMaster, handleCriarUsuarioGlobal, handleSalvarEdicaoUsuario, handleAnalisarComprovante, handleRegistrarFatura, handleSalvarPerfilAdmin, handleSalvarConfigMaster
+    sessao, onNotify, onSessaoAtualizada, onAcessarUnidadeSuporte, subAba, setSubAba, loading, busy, setBusy, dados, buscaEmp, setBuscaEmp, filtroStatus, setFiltroStatus, empEditando, setEmpEditando, editPlano, setEditPlano, editStatus, setEditStatus, editValidoAte, setEditValidoAte, modalNovaEmp, setModalNovaEmp, novaEmpNome, setNovaEmpNome, novaEmpDono, setNovaEmpDono, novaEmpCnpj, setNovaEmpCnpj, novaEmpTel, setNovaEmpTel, novaEmpCidade, setNovaEmpCidade, novaEmpPlano, setNovaEmpPlano, novaEmpStatus, setNovaEmpStatus, novaEmpValidoAte, setNovaEmpValidoAte, novaEmpUser, setNovaEmpUser, novaEmpEmail, setNovaEmpEmail, novaEmpSenha, setNovaEmpSenha, suporteAlvo, setSuporteAlvo, setSuporteCodigoEsperado, suporteExpiraEm, suporteCodigoDigitado, setSuporteCodigoDigitado, buscaUsr, setBuscaUsr, filtroEmpUsr, setFiltroEmpUsr, modalNovoUsr, setModalNovoUsr, novoUsrEmpId, setNovoUsrEmpId, novoUsrUsername, setNovoUsrUsername, novoUsrNome, setNovoUsrNome, novoUsrEmail, setNovoUsrEmail, novoUsrPerfil, setNovoUsrPerfil, novoUsrSenha, setNovoUsrSenha, usrEditando, setUsrEditando, editUsrNome, setEditUsrNome, editUsrUsername, setEditUsrUsername, editUsrEmail, setEditUsrEmail, editUsrPerfil, setEditUsrPerfil, editUsrSenha, setEditUsrSenha, filtroComprovante, setFiltroComprovante, comprovanteAnexoModal, setComprovanteAnexoModal, fatEmpId, setFatEmpId, fatValor, setFatValor, fatForma, setFatForma, fatRef, setFatRef, fatRenovar30, setFatRenovar30, admUsername, setAdmUsername, admNome, setAdmNome, admEmail, setAdmEmail, admSenha, setAdmSenha, cfgMaster, setCfgMaster, infraSupaUrl, setInfraSupaUrl, infraSupaKey, setInfraSupaKey, infraGoogleId, setInfraGoogleId, creditosIndicacao, contagemIndicacoes, carregar, kpis, empresasVencendo, empresasFiltradas, usuariosFiltrados, mapaEmpresas, handleRenovarRapido, handleExcluirEmpresa, abrirWhatsAppEmpresa, conversarTelegramEmpresa, enviarLembreteTelegramEmpresa, gerarRelatorioMasterSnapshot, handleAlternarBloqueioEmp, handleIniciarSuporte, handleConfirmarCodigoSuporte, handleSalvarLicencaModal, handleCriarEmpresaMaster, handleCriarUsuarioGlobal, handleSalvarEdicaoUsuario, handleAnalisarComprovante, handleRegistrarFatura, handleSalvarPerfilAdmin, handleSalvarConfigMaster
   };
 }
 export type AdminMasterState = ReturnType<typeof useAdminMaster>;

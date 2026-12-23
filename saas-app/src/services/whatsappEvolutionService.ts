@@ -384,6 +384,38 @@ export async function criarOuConectarInstanciaEvolution(
   }
 }
 
+export async function enviarMensagemWhatsAppEvolution(
+  cfg: EvolutionEmpresaConfig,
+  telefoneDestino: string,
+  texto: string
+): Promise<{ ok: boolean; msg: string }> {
+  const baseUrl = cfg.url.trim().replace(/\/+$/, '');
+  const instance = cfg.instance.trim();
+  const apiKey = cfg.apiKey.trim();
+  const numero = normalizarTelefoneWhatsAppBr(telefoneDestino);
+  if (!baseUrl || !instance || !apiKey || numero.length < 10) {
+    return { ok: false, msg: 'Evolution API ou telefone de destino inválido.' };
+  }
+  try {
+    const resp = await fetchComTimeout(
+      `${baseUrl}/message/sendText/${encodeURIComponent(instance)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', apikey: apiKey },
+        body: JSON.stringify({ number: numero, text: texto })
+      },
+      18000
+    );
+    if (!resp.ok) {
+      return { ok: false, msg: `Evolution API retornou HTTP ${resp.status}.` };
+    }
+    return { ok: true, msg: 'Mensagem enviada via WhatsApp (Evolution API)!' };
+  } catch (err) {
+    console.warn('[whatsappEvolutionService] Falha ao enviar mensagem Evolution:', err);
+    return { ok: false, msg: 'Falha de rede ao enviar via Evolution API.' };
+  }
+}
+
 export async function enviarTesteWhatsAppEvolution(
   cfg: EvolutionEmpresaConfig,
   numeroDestino: string,

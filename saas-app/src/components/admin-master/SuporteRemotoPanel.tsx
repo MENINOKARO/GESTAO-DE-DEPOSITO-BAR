@@ -20,6 +20,7 @@ import {
   saveGoogleClientId
 } from '../../services/googleDriveMirrorService';
 import type { AdminMasterState } from '../../hooks/useAdminMaster';
+import { MasterEvolutionConexaoCard } from './MasterEvolutionConexaoCard';
 
 export function SuporteRemotoPanel({ m }: { m: AdminMasterState }) {
   const {
@@ -329,15 +330,62 @@ export function SuporteRemotoPanel({ m }: { m: AdminMasterState }) {
                 />
               </div>
             </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <div>
+                <label className="field-label">Download Windows (.exe)</label>
+                <input
+                  className="field-input"
+                  placeholder="https://drive.google.com/..."
+                  value={cfgMaster.link_atualizacao_win || ''}
+                  onChange={(e) => setCfgMaster({ ...cfgMaster, link_atualizacao_win: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="field-label">Download Android (.apk)</label>
+                <input
+                  className="field-input"
+                  placeholder="https://drive.google.com/..."
+                  value={cfgMaster.link_atualizacao_android || ''}
+                  onChange={(e) => setCfgMaster({ ...cfgMaster, link_atualizacao_android: e.target.value })}
+                />
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <div>
+                <label className="field-label">Download Apple iOS (.ipa / TestFlight)</label>
+                <input
+                  className="field-input"
+                  placeholder="https://testflight.apple.com/... ou link .ipa"
+                  value={cfgMaster.link_atualizacao_ios || ''}
+                  onChange={(e) => setCfgMaster({ ...cfgMaster, link_atualizacao_ios: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="field-label">Link Geral / Fallback</label>
+                <input
+                  className="field-input"
+                  placeholder="https://..."
+                  value={cfgMaster.link_atualizacao || ''}
+                  onChange={(e) => setCfgMaster({ ...cfgMaster, link_atualizacao: e.target.value })}
+                />
+              </div>
+            </div>
             <div>
-              <label className="field-label">Link Download Atualização (.exe / .apk)</label>
+              <label className="field-label">Notas da Versão (exibido no aviso ao usuário)</label>
               <input
                 className="field-input"
-                placeholder="https://..."
-                value={cfgMaster.link_atualizacao || ''}
-                onChange={(e) => setCfgMaster({ ...cfgMaster, link_atualizacao: e.target.value })}
+                placeholder="Ex.: Melhorias no PDV, Delivery e Notificações Mobile"
+                value={cfgMaster.notas_versao || ''}
+                onChange={(e) => setCfgMaster({ ...cfgMaster, notas_versao: e.target.value })}
               />
             </div>
+            <MasterEvolutionConexaoCard
+              url={cfgMaster.evolution_api_url || ''}
+              instance={cfgMaster.evolution_instancia_padrao || 'mk-gestao'}
+              apiKey={cfgMaster.evolution_api_key || ''}
+              empresaId={sessao.unidadeAtivaId}
+              onNotify={onNotify}
+            />
             <div style={{ marginTop: 'auto', paddingTop: 8 }}>
               <button type="submit" className="btn btn-success" disabled={busy} style={{ width: '100%' }}>
                 <Save size={15} /> Salvar Todas Configurações Técnicas

@@ -407,6 +407,10 @@ export interface ConfigMasterSaas {
   telegram_chat_id_admin: string;
   versao_minima: string;
   link_atualizacao: string;
+  link_atualizacao_win?: string;
+  link_atualizacao_android?: string;
+  link_atualizacao_ios?: string;
+  notas_versao?: string;
   link_checkout_pix: string;
   formas_pagamento_ativas?: string[];
   instrucoes_pagamento?: string;

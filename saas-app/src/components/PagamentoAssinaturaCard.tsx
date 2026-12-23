@@ -1,5 +1,5 @@
 import { type ChangeEvent, type FormEvent, useEffect, useState } from 'react';
-import { CheckCircle2, Clock, Copy, CreditCard, ExternalLink, FileUp, Gift, Receipt, XCircle } from 'lucide-react';
+import { CheckCircle2, Clock, Copy, CreditCard, ExternalLink, FileUp, Gift, MessageCircle, Receipt, XCircle } from 'lucide-react';
 import type { ComprovantePagamentoSaas, ConfigMasterSaas, PlanoSaas, SessaoAtiva } from '../types/domain';
 import {
   calcularFaixaMovimentacao,
@@ -10,6 +10,7 @@ import {
   type ResumoIndicacoesEmpresa
 } from '../services/dataRepository';
 import { formatarDataBr, formatarMoeda } from '../utils/formatters';
+import { ConviteWhatsAppModal } from './common/ConviteWhatsAppModal';
 
 interface PagamentoAssinaturaCardProps {
   sessao: SessaoAtiva;
@@ -54,6 +55,7 @@ export function PagamentoAssinaturaCard({
   const [enviando, setEnviando] = useState(false);
   const [comprovantes, setComprovantes] = useState<ComprovantePagamentoSaas[]>([]);
   const [resgatandoBonus, setResgatandoBonus] = useState(false);
+  const [modalConviteWaAberto, setModalConviteWaAberto] = useState(false);
   const [resumoIndicacoes, setResumoIndicacoes] = useState<ResumoIndicacoesEmpresa | null>(null);
 
   useEffect(() => {
@@ -265,16 +267,25 @@ export function PagamentoAssinaturaCard({
             <span>
               Seu código único: <code style={{ color: '#d8b4fe', fontWeight: 700 }}>{resumoIndicacoes.codigo}</code>
             </span>
-            <button
-              type="button"
-              className="btn btn-xs"
-              onClick={() => {
-                void navigator.clipboard.writeText(resumoIndicacoes.codigo);
-                onNotify('Código de indicação copiado!', 'success');
-              }}
-            >
-              <Copy size={12} /> Copiar Código
-            </button>
+            <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-xs"
+                onClick={() => {
+                  void navigator.clipboard.writeText(resumoIndicacoes.codigo);
+                  onNotify('Código de indicação copiado!', 'success');
+                }}
+              >
+                <Copy size={12} /> Copiar Código
+              </button>
+              <button
+                type="button"
+                className="btn btn-xs btn-success"
+                onClick={() => setModalConviteWaAberto(true)}
+              >
+                <MessageCircle size={12} /> Convidar via WhatsApp
+              </button>
+            </div>
           </div>
 
           <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
@@ -413,6 +424,14 @@ export function PagamentoAssinaturaCard({
           ))}
         </div>
       )}
+      <ConviteWhatsAppModal
+        aberto={modalConviteWaAberto}
+        onFechar={() => setModalConviteWaAberto(false)}
+        sessao={sessao}
+        cfgMaster={configMaster}
+        codigoIndicacao={resumoIndicacoes?.codigo}
+        onNotify={onNotify}
+      />
     </div>
   );
 }

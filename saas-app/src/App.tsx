@@ -519,7 +519,18 @@ export function App() {
                 className="btn"
                 style={{ textDecoration: 'none' }}
               >
-                Falar com Suporte
+                Suporte WhatsApp
+              </a>
+            )}
+            {configMasterPublica?.telegram_master && (
+              <a
+                href={`https://t.me/${configMasterPublica.telegram_master.replace(/^@/, '').trim()}`}
+                target="_blank"
+                rel="noreferrer"
+                className="btn"
+                style={{ textDecoration: 'none' }}
+              >
+                Suporte Telegram
               </a>
             )}
             <button type="button" className="btn btn-danger" onClick={handleSolicitarSaida}>
@@ -669,16 +680,48 @@ export function App() {
 
       {versaoDesatualizada && (
         <div className="no-print" style={{ background: 'rgba(56,189,248,0.16)', borderBottom: '1px solid rgba(56,189,248,0.4)', padding: '8px 18px', fontSize: 12.5, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <span>🚀 Nova versão disponível ({configMasterPublica?.versao_minima}). Versão atual: {APP_VERSION_SAAS}.</span>
-          {configMasterPublica?.link_atualizacao ? (
-            <a href={configMasterPublica.link_atualizacao} target="_blank" rel="noreferrer" className="btn btn-xs btn-primary" style={{ textDecoration: 'none' }}>
-              Baixar Atualização
-            </a>
-          ) : (
-            <button type="button" className="btn btn-xs btn-primary" onClick={() => window.location.reload()}>
-              Atualizar Agora
+          <span>
+            🚀 Nova versão disponível (<strong>v{configMasterPublica?.versao_minima}</strong>). Versão atual: v{APP_VERSION_SAAS}.
+            {configMasterPublica?.notas_versao ? ` — ${configMasterPublica.notas_versao}` : ''}
+          </span>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {(configMasterPublica?.link_atualizacao_win || configMasterPublica?.link_atualizacao) && (
+              <a
+                href={configMasterPublica?.link_atualizacao_win || configMasterPublica?.link_atualizacao}
+                target="_blank"
+                rel="noreferrer"
+                className="btn btn-xs btn-primary"
+                style={{ textDecoration: 'none' }}
+              >
+                Windows (.exe)
+              </a>
+            )}
+            {configMasterPublica?.link_atualizacao_android && (
+              <a
+                href={configMasterPublica.link_atualizacao_android}
+                target="_blank"
+                rel="noreferrer"
+                className="btn btn-xs btn-success"
+                style={{ textDecoration: 'none' }}
+              >
+                Android (.apk)
+              </a>
+            )}
+            {configMasterPublica?.link_atualizacao_ios && (
+              <a
+                href={configMasterPublica.link_atualizacao_ios}
+                target="_blank"
+                rel="noreferrer"
+                className="btn btn-xs"
+                style={{ textDecoration: 'none' }}
+              >
+                Apple (.ipa)
+              </a>
+            )}
+            <button type="button" className="btn btn-xs" onClick={() => window.location.reload()}>
+              Atualizar Web
             </button>
-          )}
+          </div>
         </div>
       )}
 

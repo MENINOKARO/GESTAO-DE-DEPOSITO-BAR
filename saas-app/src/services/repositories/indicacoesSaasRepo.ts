@@ -292,11 +292,41 @@ export async function resgatarMensalidadeGratisIndicacao(
 }
 
 
-export async function obterCreditosIndicacaoMapa(): Promise<Record<string, number>> {
+export interface ContagemIndicacoesEmpresa {
+  total: number;
+  ativos: number;
+  pendentes: number;
+}
+
+export async function obterCreditosIndicacaoMapa(
+  sessao?: SessaoAtiva
+): Promise<Record<string, number>> {
+  if (sessao) {
+    const ledger = await lerLedgerIndicacoes(getTenantSupabaseClient(sessao));
+    return ledger.creditos_por_empresa || {};
+  }
   const ledger = lerJsonLocalStorage<LedgerIndicacoesSaas>(
     SAAS_INDICACOES_LOCAL_KEY,
     DEFAULT_LEDGER_INDICACOES
   );
   return ledger.creditos_por_empresa || {};
+}
+
+export async function obterContagemIndicacoesMapa(
+  sessao?: SessaoAtiva
+): Promise<Record<string, ContagemIndicacoesEmpresa>> {
+  const ledger = sessao
+    ? await lerLedgerIndicacoes(getTenantSupabaseClient(sessao))
+    : lerJsonLocalStorage<LedgerIndicacoesSaas>(SAAS_INDICACOES_LOCAL_KEY, DEFAULT_LEDGER_INDICACOES);
+  const mapa: Record<string, ContagemIndicacoesEmpresa> = {};
+  for (const reg of ledger.registros || []) {
+    const indId = String(reg.indicador_empresa_id || '').trim();
+    if (!indId) continue;
+    if (!mapa[indId]) mapa[indId] = { total: 0, ativos: 0, pendentes: 0 };
+    mapa[indId].total += 1;
+    if (reg.creditado) mapa[indId].ativos += 1;
+    else mapa[indId].pendentes += 1;
+  }
+  return mapa;
 }
 

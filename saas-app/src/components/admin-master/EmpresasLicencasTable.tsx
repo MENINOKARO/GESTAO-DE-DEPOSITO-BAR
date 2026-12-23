@@ -48,6 +48,7 @@ export function EmpresasLicencasTable({ m }: { m: AdminMasterState }) {
     cfgMaster,
     setCfgMaster,
     creditosIndicacao,
+    contagemIndicacoes,
     carregar,
     empresasVencendo,
     empresasFiltradas,
@@ -191,7 +192,7 @@ export function EmpresasLicencasTable({ m }: { m: AdminMasterState }) {
                         type="button"
                         className="btn btn-xs btn-success"
                         onClick={() =>
-                          abrirWhatsAppEmpresa(
+                          void abrirWhatsAppEmpresa(
                             ev,
                             `Olá ${ev.dono_nome || ev.nome}! Lembrete do sistema MK Gestão 360°: sua assinatura (${ev.plano}) ${
                               dias <= 0 ? 'venceu' : `vence em ${dias} dia(s)`
@@ -283,6 +284,15 @@ export function EmpresasLicencasTable({ m }: { m: AdminMasterState }) {
                         <div style={{ fontWeight: 700 }}>{emp.nome}</div>
                         <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                           {emp.tipo} • <code>{emp.id}</code> • Cód: <code>{gerarCodigoIndicacaoEmpresa(emp.id)}</code>
+                          {(contagemIndicacoes[emp.id]?.total || 0) > 0 && (
+                            <span
+                              style={{ color: '#38bdf8', fontWeight: 700 }}
+                              title={`${contagemIndicacoes[emp.id].ativos} ativo(s), ${contagemIndicacoes[emp.id].pendentes} em trial`}
+                            >
+                              {' '}
+                              • 👥 {contagemIndicacoes[emp.id].total} indicado(s)
+                            </span>
+                          )}
                           {(creditosIndicacao[emp.id] || 0) > 0 && (
                             <span style={{ color: '#c084fc', fontWeight: 700 }}>
                               {' '}
@@ -413,8 +423,8 @@ export function EmpresasLicencasTable({ m }: { m: AdminMasterState }) {
                           <button
                             type="button"
                             className="btn btn-xs"
-                            title="Conversar no WhatsApp"
-                            onClick={() => abrirWhatsAppEmpresa(emp)}
+                            title="Conversar com o dono no WhatsApp"
+                            onClick={() => void abrirWhatsAppEmpresa(emp)}
                           >
                             <MessageCircle size={12} color="#34d399" />
                           </button>

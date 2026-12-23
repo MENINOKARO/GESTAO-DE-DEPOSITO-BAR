@@ -66,6 +66,7 @@
     "@capacitor/android": "^8.6.2",
     "@capacitor/core": "^8.6.2",
     "@capacitor/ios": "^8.6.3",
+    "@capacitor/local-notifications": "^8.3.2",
     "@supabase/supabase-js": "^2.49.4",
     "@types/qrcode": "^1.5.6",
     "jspdf": "^4.2.1",

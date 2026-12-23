@@ -1,4 +1,6 @@
+import { useState } from 'react';
 import {
+  BookOpen,
   Copy,
   Database,
   ExternalLink,
@@ -9,8 +11,10 @@ import {
   Send
 } from 'lucide-react';
 import type { ConfigTabState } from '../../hooks/useConfigTab';
+import { TutorialRenderEvolutionModal } from './TutorialRenderEvolutionModal';
 
 export function ConfigIntegracoesBotDrive({ cfg }: { cfg: ConfigTabState }) {
+  const [tutorialRenderAberto, setTutorialRenderAberto] = useState(false);
   const {
     emp,
     isAdmin,
@@ -175,6 +179,9 @@ export function ConfigIntegracoesBotDrive({ cfg }: { cfg: ConfigTabState }) {
               </button>
               <button type="button" className="btn btn-xs btn-success" disabled={busy} onClick={() => void handleTestarWhatsAppEvolution()}>
                 <Send size={12} /> Testar WhatsApp
+              </button>
+              <button type="button" className="btn btn-xs" onClick={() => setTutorialRenderAberto(true)}>
+                <BookOpen size={12} /> Tutorial: Servidor no Render
               </button>
             </div>
           </div>
@@ -390,6 +397,11 @@ export function ConfigIntegracoesBotDrive({ cfg }: { cfg: ConfigTabState }) {
         </div>
       )}
 
+      <TutorialRenderEvolutionModal
+        aberto={tutorialRenderAberto}
+        onFechar={() => setTutorialRenderAberto(false)}
+        onNotify={cfg.onNotify}
+      />
     </>
   );
 }

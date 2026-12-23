@@ -5,6 +5,7 @@ import { ConfigEmpresaForm } from './config/ConfigEmpresaForm';
 import { ConfigIntegracoesBotDrive } from './config/ConfigIntegracoesBotDrive';
 import { ConfigImpressoraTermica } from './config/ConfigImpressoraTermica';
 import { DiagnosticoLogsPanel } from './config/DiagnosticoLogsPanel';
+import { AtualizacoesAppCard } from './config/AtualizacoesAppCard';
 import { PrimeirosPassosGuia, type AbaGuiaInicial } from './PrimeirosPassosGuia';
 
 export function ConfigTab(props: ConfigTabProps & { onIrAba?: (aba: AbaGuiaInicial) => void }) {
@@ -43,6 +44,7 @@ export function ConfigTab(props: ConfigTabProps & { onIrAba?: (aba: AbaGuiaInici
       <ConfigEmpresaForm cfg={cfg} />
       <ConfigImpressoraTermica cfg={cfg} />
       <ConfigIntegracoesBotDrive cfg={cfg} />
+      <AtualizacoesAppCard configMaster={cfg.configMasterPublica} />
       <DiagnosticoLogsPanel />
     </div>
   );
